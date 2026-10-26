@@ -1,24 +1,31 @@
 ﻿<#
 .SYNOPSIS
-    生成「蛇对蛇助手 2.5」发行包：按白名单收集文件、重算 文件校验.json、压成 zip。
+    生成「蛇对蛇助手 2.5」发行包：只收集运行必需的文件，重算 文件校验.json，压成 zip。
 
 .DESCRIPTION
-    只收集运行所需与合规说明，自动排除 .git、.github、tools、docs、验收记录、
-    README、CHANGELOG 等仓库专用内容。校验清单格式与 源码/release.py 一致：
-    正斜杠相对路径 + 小写 SHA-256。
+    默认只打包「能跑起来」所需的内容：exe、_internal、声明、驱动安装包、第三方许可
+    和用户说明。默认不含源码、验收记录、README、CHANGELOG、.git 等仓库内容。
+
+.PARAMETER NoDriver
+    不打包 ViGEmBus 安装包（约 6 MB）。用户需自行到官网下载。
+
+.PARAMETER WithSource
+    额外附带 源码 目录（约 5 MB，已排除 .venv/dist/build）。
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\tools\make_release.ps1 -Version 1.0.2
+    powershell -ExecutionPolicy Bypass -File .\tools\make_release.ps1 -Version 1.0.3
 
 .EXAMPLE
-    .\tools\make_release.ps1 -Version 1.0.3 -NoSource -Output D:\发布\SnakeAssistant25-1.0.3-win64.zip
+    .\tools\make_release.ps1 -Version 1.0.3 -NoDriver -NoDocs -Output D:\发布\SnakeAssistant25-1.0.3-win64.zip
 #>
 [CmdletBinding()]
 param(
     [string]$Version = "1.0.2",
     [string]$Source,
     [string]$Output,
-    [switch]$NoSource
+    [switch]$NoSource,
+    [switch]$NoDriver,
+    [switch]$NoDocs
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,21 +36,31 @@ $stage = Join-Path $env:TEMP ("snake25_release_" + [guid]::NewGuid().ToString("N
 $package = Join-Path $stage $packageName
 $zipPath = if ($Output) { $Output } else { Join-Path ([Environment]::GetFolderPath("Desktop")) ("SnakeAssistant25-$Version-win64.zip") }
 
-# ---- 白名单：运行必需 + 合规 + 用户文档 ----
+# ---- 必需项：缺一个就打不开 ----
 $items = @(
     "SnakeAssistant25.exe",
     "_internal",
-    "使用声明与免责声明.txt",
-    "驱动安装包",
-    "第三方许可",
-    "使用说明.md",
-    "策略与参数说明.md",
-    "声明保护说明.md",
-    "runtime_versions.json",
-    "LICENSE"
+    "使用声明与免责声明.txt"
 )
-$items += @(Get-ChildItem -LiteralPath $root -Filter "更新说明_*.md" -File | ForEach-Object { $_.Name })
-if (-not $NoSource) { $items += "源码" }
+
+# ---- 首次使用需要：驱动安装包（含官方许可与来源校验） ----
+if (-not $NoDriver) { $items += "驱动安装包" }
+
+# ---- 合规与说明文档 ----
+$items += "第三方许可"
+if (-not $NoDocs) {
+    $items += @(
+        "使用说明.md",
+        "策略与参数说明.md",
+        "声明保护说明.md",
+        "runtime_versions.json",
+        "LICENSE"
+    )
+    $items += @(Get-ChildItem -LiteralPath $root -Filter "更新说明_*.md" -File | ForEach-Object { $_.Name })
+}
+
+# ---- 源码默认不打包，-NoSource 保留兼容旧用法 ----
+if ($WithSource -and -not $NoSource) { $items += "源码" }
 
 foreach ($required in @("SnakeAssistant25.exe", "_internal", "使用声明与免责声明.txt")) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $required))) { throw "缺少必需项：$required" }
@@ -64,12 +81,13 @@ foreach ($name in $items) {
     Write-Host ("  已收集 {0}" -f $name)
 }
 
-# ---- 清理源码目录里的构建残留（只动 源码，避免误删运行库） ----
+# ---- 清理源码目录里的构建与环境残留（仅 -WithSource 时存在） ----
 $sourceDir = Join-Path $package "源码"
 if (Test-Path -LiteralPath $sourceDir) {
     Get-ChildItem -LiteralPath $sourceDir -Recurse -Directory -Force |
-        Where-Object { $_.Name -in @("__pycache__", "dist", "build") } |
-        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+        Where-Object { $_.Name -in @("__pycache__", "dist", "build", ".venv", "venv", ".pytest_cache") } |
+        Sort-Object { $_.FullName.Length } -Descending |
+        ForEach-Object { if (Test-Path -LiteralPath $_.FullName) { Remove-Item -LiteralPath $_.FullName -Recurse -Force } }
     Get-ChildItem -LiteralPath $sourceDir -Recurse -File -Force |
         Where-Object { $_.Extension -in @(".pyc", ".spec") } |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
