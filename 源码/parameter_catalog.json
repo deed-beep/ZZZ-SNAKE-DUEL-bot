@@ -1612,7 +1612,7 @@
       "function": "全局",
       "category": "原始设置",
       "name": "LOG_DIR",
-      "default": "C:\\Users\\Administrator\\Desktop\\sheduishe\\snake_app_25\\engine\\logs",
+      "default": "C:\\Users\\Meng\\Desktop\\蛇对蛇助手2.5\\源码\\engine\\logs",
       "kind": "config",
       "type": "str",
       "line": 452,
