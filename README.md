@@ -214,6 +214,7 @@ ZZZ-SNAKE-DUEL-bot/
 ├─ 声明保护说明.md
 ├─ 使用声明与免责声明.txt
 ├─ 更新说明_1.0.1.md ～ 更新说明_1.0.3.md
+├─ 发布教程.md                # 改代码 → 编译 → 提交 → tag → 发 Release 的完整流程
 ├─ CHANGELOG.md
 ├─ LICENSE
 └─ runtime_versions.json
