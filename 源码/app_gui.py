@@ -6,6 +6,7 @@ from app_paths import APP_NAME,BASE,data_dir,read_json,write_json
 from app_settings import defaults,load_profile,save_profile,validate,STRATEGIES,SAMPLE_RULES
 from app_catalog import validate_overrides
 from app_windows import windows,find_target,activate,StopEvent,Job,driver_installed
+from app_strategies import STRATEGY_LABELS
 
 PLUGIN_TEMPLATE='''# plan(context, state) 每次选路时调用。返回规则动作；返回 {} 使用内置策略。
 # context: length, elapsed, nearest_ball, near_wall, head_cell, eye, path_trust
@@ -50,8 +51,6 @@ class App:
         from app_tray import Tray
         self.tray=Tray(self.events.put)
         self._build();self._load_fields();self.refresh_windows();self.filter_parameters()
-        from app_notice import NoticeWatchdog
-        self.notice_watchdog=NoticeWatchdog();self.notice_reported=False
         from app_paths import data_notice
         if data_notice:self.detail.set(data_notice)
         try:
@@ -83,7 +82,7 @@ class App:
     def _build(self):
         top=ttk.Frame(self.root,padding=(20,14));top.pack(fill='x')
         ttk.Label(top,text='蛇对蛇助手',style='Title.TLabel').pack(side='left')
-        ttk.Label(top,text='2.5 · 作者 101010 · 仅供学习交流',style='Hint.TLabel').pack(side='left',padx=16,pady=(10,0))
+        ttk.Label(top,text='v1.1.0 · 第355局基准 · 作者 101010',style='Hint.TLabel').pack(side='left',padx=16,pady=(10,0))
         ttk.Button(top,text='打开记录文件夹',command=self.open_records).pack(side='right')
         ttk.Button(top,text='使用声明',command=lambda:self.tabs.select(self.notice_page)).pack(side='right',padx=6)
         self.tabs=ttk.Notebook(self.root);self.tabs.pack(fill='both',expand=True,padx=20)
@@ -93,8 +92,9 @@ class App:
         advanced=ttk.Frame(self.tabs,padding=12);rules=ttk.Frame(self.tabs,padding=12)
         for frame,name in((homepage,'运行'),(screenpage,'画面适配'),(basicpage,'控制与规划'),(strategypage,'策略开关'),(advanced,'全部参数'),(rules,'编写策略')):self.tabs.add(frame,text=name)
         self.notice_page=ttk.Frame(self.tabs,padding=12);self.tabs.add(self.notice_page,text='声明与署名')
-        from app_notice import verify_distribution
-        notice=verify_distribution(check_assets=False)
+        ttk.Label(self.notice_page,text='当前为提醒模式：声明或签名异常时，确认后可继续运行；游戏中不会因此停止控制。',wraplength=900,style='Hint.TLabel').pack(anchor='w',pady=(0,10))
+        from app_notice import display_notice
+        notice=display_notice()
         from tkinter.scrolledtext import ScrolledText
         reader=ScrolledText(self.notice_page,wrap='word',font=('Microsoft YaHei UI',10),padx=12,pady=10)
         reader.insert('1.0',notice);reader.configure(state='disabled');reader.pack(fill='both',expand=True)
@@ -104,12 +104,17 @@ class App:
         self.entry(runbox,'每局之间等待（秒）','run','pause_seconds',2)
         self.entry(runbox,'启动准备时间（秒）','run','start_delay',3)
         self.check(runbox,'游戏失去前台时暂停控制','run','pause_on_focus_loss',row=4,column=0,columnspan=2)
+        ttk.Label(runbox,text='完整策略').grid(row=5,column=0,sticky='w',padx=10,pady=6)
+        ttk.Combobox(runbox,state='readonly',values=list(STRATEGY_LABELS.values()),
+                     textvariable=self.var('root','engine_strategy'),width=32).grid(row=5,column=1,sticky='w',padx=10,pady=6)
+        ttk.Label(runbox,text='默认复现第355局设置；控制参数、策略开关、规则与插件均作用于这套引擎。',
+                  wraplength=780,style='Hint.TLabel').grid(row=6,column=0,columnspan=2,sticky='w',padx=10,pady=(0,6))
         controls=ttk.Frame(home);controls.pack(fill='x',pady=4)
         self.start_button=ttk.Button(controls,text='开始运行',style='Accent.TButton',command=self.start);self.start_button.pack(side='left')
         self.stop_button=ttk.Button(controls,text='停止',command=self.stop,state='disabled');self.stop_button.pack(side='left',padx=12)
         ttk.Label(home,text='开始后窗口自动隐藏到右下角托盘。停止快捷键：Ctrl + Alt + F8',style='Hint.TLabel').pack(anchor='w',pady=(20,8))
         ttk.Label(home,text='让游戏停在匹配大厅，并保持游戏画面可见。识别到大厅后自动按 X；结算后自动返回。',wraplength=860,style='Hint.TLabel').pack(anchor='w')
-        self.status=tk.StringVar(value='就绪');self.detail=tk.StringVar(value='默认沿用2.5：长按A，START后45秒松开；复活后重新按住。')
+        self.status=tk.StringVar(value='就绪');self.detail=tk.StringVar(value='请选择完整策略，保存后在下次开始时生效。')
         ttk.Label(home,textvariable=self.status,font=('Microsoft YaHei UI',14,'bold')).pack(anchor='w',pady=(26,6))
         ttk.Label(home,textvariable=self.detail,wraplength=860).pack(anchor='w')
         ttk.Label(screen,text='自动按游戏窗口大小换算，支持1280×720至3840×2160及窗口模式。',wraplength=860).pack(anchor='w',pady=(0,12))
@@ -122,12 +127,13 @@ class App:
         ttk.Combobox(form,state='readonly',values=['自动游戏窗口','整个显示器','手动棋盘区域'],textvariable=self.var('capture','mode'),width=20).grid(row=0,column=1,sticky='w',padx=10)
         self.entry(form,'显示器编号（从1开始）','capture','monitor',1)
         self.check(form,'按16:9内容区域适配（带黑边时保留）','capture','fit_16_9',row=2,column=0,columnspan=2)
-        self.check(form,'看到“匹配”但没有X时，按菜单键唤起手柄模式','run','controller_wakeup',row=3,column=0,columnspan=2)
+        self.check(form,'看到“匹配”或“等待中”但没有X时，按菜单键唤起手柄模式','run','controller_wakeup',row=3,column=0,columnspan=2)
         self.entry(form,'缺少X的确认时长（秒）','run','controller_confirm_seconds',4)
         self.entry(form,'菜单键重试间隔（秒）','run','controller_retry_seconds',5)
         self.entry(form,'每局最多尝试菜单键次数','run','controller_max_attempts',6)
         self.entry(form,'“匹配”文字识别阈值','capture','lobby_word_threshold',7)
         self.entry(form,'X图标识别阈值','capture','lobby_x_threshold',8)
+        self.entry(form,'“等待中”文字识别阈值','capture','lobby_waiting_threshold',9)
         buttons=ttk.Frame(screen);buttons.pack(anchor='w',pady=10)
         for text,command in(('预览识别区域',self.preview),('框选游戏内容',lambda:self.calibrate('viewport')),('框选棋盘',lambda:self.calibrate('board')),('恢复自动区域',self.reset_capture)):
             ttk.Button(buttons,text=text,command=command).pack(side='left',padx=(0,8))
@@ -138,13 +144,13 @@ class App:
         ttk.Label(left,text='按键加速方式').grid(row=0,column=0,sticky='w',padx=10)
         ttk.Combobox(left,state='readonly',values=['持续按A','不按A','策略自行选择'],textvariable=self.var('controls','accel_mode'),width=16).grid(row=0,column=1,padx=10,pady=6)
         for row,(label,key) in enumerate([('松开A时间（START后秒）','release_seconds'),('转向提前量（毫秒）','turn_lead_ms'),('复活松A时长（秒）','respawn_release_seconds'),('图像计算线程','cv_threads'),('截图线程（1或2）','capture_threads')],1):self.entry(left,label,'controls',key,row)
-        for row,(label,key) in enumerate([('进入长蛇策略的长度','long_threshold'),('退出长蛇策略的长度','long_exit_threshold'),('局末保长时间（秒）','long_protect_at'),('窄口计算预算（毫秒）','topology_budget_ms'),('逃生路线有效期（秒）','escape_hint_seconds')]):self.entry(right,label,'strategy_options',key,row)
-        self.entry(right,'开始后最长运行（秒）','run','after_start_seconds',5)
-        self.entry(right,'每隔几帧保存（0关闭）','run','save_frames',6)
-        self.entry(right,'等待超时（分钟，0不限）','run','waiting_timeout_minutes',7)
+        for row,(label,key) in enumerate([('进入长蛇策略的长度','long_threshold'),('退出长蛇策略的长度','long_exit_threshold'),('局末保长时间（秒）','long_protect_at'),('窄口计算预算（毫秒）','topology_budget_ms'),('逃生路线有效期（秒）','escape_hint_seconds'),('刺球减速范围（格）','ball_slow_radius'),('刺球减速保持（秒）','ball_slow_hold'),('连招转向间隔（格）','combo_interval_cells')]):self.entry(right,label,'strategy_options',key,row)
+        self.entry(right,'开始后最长运行（秒）','run','after_start_seconds',8)
+        self.entry(right,'每隔几帧保存（0关闭）','run','save_frames',9)
+        self.entry(right,'等待超时（分钟，0不限）','run','waiting_timeout_minutes',10)
         ttk.Label(strategy,text='关闭单项策略会退回基础选路；追食开关只影响主动寻路，沿途仍可能吃到食物。',wraplength=850,style='Hint.TLabel').grid(row=0,column=0,columnspan=2,sticky='w',pady=(0,16))
         for i,(key,label) in enumerate(STRATEGIES.items()):self.check(strategy,label,'strategies',key,row=1+i//2,column=i%2)
-        ttk.Label(strategy,text='规则与插件在“编写策略”页编辑，保存后于下一次启动生效。',style='Hint.TLabel').grid(row=8,column=0,columnspan=2,sticky='w',pady=20)
+        ttk.Label(strategy,text='规则与插件在“编写策略”页编辑，保存后于下一次启动生效。',style='Hint.TLabel').grid(row=10,column=0,columnspan=2,sticky='w',pady=20)
         toolbar=ttk.Frame(advanced);toolbar.pack(fill='x')
         self.search=tk.StringVar();self.category=tk.StringVar(value='全部')
         ttk.Label(toolbar,text='搜索').pack(side='left');entry=ttk.Entry(toolbar,textvariable=self.search,width=32);entry.pack(side='left',padx=6)
@@ -178,7 +184,7 @@ class App:
         self.plugin_editor.insert('1.0',PLUGIN_TEMPLATE)
         ttk.Button(pluginpage,text='新建示例插件',command=self.new_plugin).pack(anchor='w',pady=8)
         footer=ttk.Frame(self.root,padding=(20,10));footer.pack(fill='x',side='bottom',before=self.tabs)
-        for text,command in(('保存设置',self.save),('导出配置',self.export_profile),('导入配置',self.import_profile),('恢复2.5默认',self.reset_all)):
+        for text,command in(('保存设置',self.save),('导出配置',self.export_profile),('导入配置',self.import_profile),('恢复355默认',self.reset_all)):
             ttk.Button(footer,text=text,command=command).pack(side='left',padx=(0,8))
         ttk.Label(footer,text='设置在下次开始时生效',style='Hint.TLabel').pack(side='right')
 
@@ -187,6 +193,7 @@ class App:
             section,key=ident.split('.',1);value=self.profile.get(key,'')if section=='root'else self.profile[section][key]
             if ident=='capture.mode':value={'window':'自动游戏窗口','monitor':'整个显示器','manual':'手动棋盘区域'}[value]
             if ident=='controls.accel_mode':value={'hold':'持续按A','off':'不按A','adaptive':'策略自行选择'}[value]
+            if ident=='root.engine_strategy':value=STRATEGY_LABELS[value]
             var.set(value)
         self.rule_editor.delete('1.0','end');self.rule_editor.insert('1.0',json.dumps(self.profile['rules'],ensure_ascii=False,indent=2))
         self.update_capture_text()
@@ -199,7 +206,12 @@ class App:
         p=copy.deepcopy(self.profile)
         for ident,var in self.vars.items():
             section,key=ident.split('.',1);value=var.get()
-            if section=='root':p[key]=value;continue
+            if section=='root':
+                if key=='engine_strategy':
+                    inverse={label:ident for ident,label in STRATEGY_LABELS.items()}
+                    if value not in inverse:raise ValueError('请选择有效的完整策略。')
+                    value=inverse[value]
+                p[key]=value;continue
             old=defaults()[section][key]
             if ident=='capture.mode':value={'自动游戏窗口':'window','整个显示器':'monitor','手动棋盘区域':'manual'}[value]
             elif ident=='controls.accel_mode':value={'持续按A':'hold','不按A':'off','策略自行选择':'adaptive'}[value]
@@ -223,7 +235,7 @@ class App:
         return True
     def export_profile(self):
         if not self.save(False):return
-        path=filedialog.asksaveasfilename(title='导出配置',defaultextension='.json',initialfile='蛇对蛇2.5配置.json',filetypes=[('配置文件','*.json')])
+        path=filedialog.asksaveasfilename(title='导出配置',defaultextension='.json',initialfile='蛇对蛇v1.1.0配置.json',filetypes=[('配置文件','*.json')])
         if path:write_json(path,self.profile)
     def import_profile(self):
         path=filedialog.askopenfilename(title='导入配置',filetypes=[('配置文件','*.json')])
@@ -232,7 +244,7 @@ class App:
             p=validate(read_json(path,{}));validate_overrides(p,self.catalog);self.profile=p;self._load_fields();self.filter_parameters();self.refresh_windows()
         except Exception as exc:messagebox.showerror('无法导入',str(exc),parent=self.root)
     def reset_all(self):
-        if not messagebox.askyesno('恢复默认','将当前界面所有设置恢复为2.5默认值？',parent=self.root):return
+        if not messagebox.askyesno('恢复默认','将当前界面所有设置恢复为第355局默认值？',parent=self.root):return
         self.profile=defaults();self._load_fields();self.refresh_windows();self.filter_parameters()
     def refresh_windows(self):
         self.window_rows=windows();labels=['%s  [%s×%s]'%(r['title'],r['rect'][2],r['rect'][3])for r in self.window_rows]
@@ -264,7 +276,7 @@ class App:
             if box is None:raise ValueError('未找到所选游戏窗口。')
             image=cv2.resize(image,(696,600));photo=ImageTk.PhotoImage(Image.fromarray(image))
             self.show();window=tk.Toplevel(self.root);window.title('棋盘识别区域');label=ttk.Label(window,image=photo);label.image=photo;label.pack()
-            ttk.Label(window,text='棋盘位置：%s\n“匹配”文字：%.3f（%s）　X图标：%.3f（%s）'%(box,evidence['word_score'],'已识别'if evidence['word_visible']else'未识别',evidence['x_score'],'已识别'if evidence['x_visible']else'未识别'),wraplength=690).pack(padx=8,pady=8)
+            ttk.Label(window,text='棋盘位置：%s\n“匹配”文字：%.3f（%s）　X图标：%.3f（%s）\n“等待中”文字：%.3f（%s）'%(box,evidence['word_score'],'已识别'if evidence['word_visible']else'未识别',evidence['x_score'],'已识别'if evidence['x_visible']else'未识别',evidence['waiting_score'],'已识别'if evidence['waiting_visible']else'未识别'),wraplength=690).pack(padx=8,pady=8)
             ttk.Button(window,text='关闭',command=window.destroy).pack(pady=6)
         except Exception as exc:self.show();messagebox.showerror('无法预览',str(exc),parent=self.root)
 
@@ -359,10 +371,8 @@ class App:
 
     def start(self):
         if self.process and self.process.poll()is None:return
-        from app_notice import verify_distribution,NoticeIntegrityError
-        try:verify_distribution()
-        except NoticeIntegrityError as exc:
-            messagebox.showerror('使用声明校验失败',str(exc)+'\n请恢复完整原始软件包。',parent=self.root);return
+        from app_notice import confirm_notice
+        if not confirm_notice(self.root):return
         if not self.save(False):return
         if not driver_installed():messagebox.showerror('需要虚拟手柄驱动','请先安装ViGEmBus驱动。下载地址见使用说明。',parent=self.root);return
         hwnd=find_target(self.profile['capture'])
@@ -375,7 +385,7 @@ class App:
             plugin=self.run_dir/'strategy_plugin.py';shutil.copy2(worker_profile['plugin_path'],plugin);worker_profile['plugin_path']=str(plugin)
         write_json(self.run_dir/'profile.json',worker_profile)
         from app_paths import APP_VERSION
-        write_json(self.run_dir/'version.json',{'app':APP_VERSION,'baseline':'2.5 / round188','engine_id':self.catalog['engine_id']})
+        write_json(self.run_dir/'version.json',{'app':APP_VERSION,'strategy':self.profile['engine_strategy'],'catalog_engine_id':self.catalog['engine_id']})
         name='Local\\Snake25Stop_'+uuid.uuid4().hex
         self.stop_event=StopEvent(name);self.job=Job()
         command=([sys.executable]if getattr(sys,'frozen',False)else[sys.executable,str(BASE/'app.py')])+['--worker','--profile',str(self.run_dir/'profile.json'),'--event',name,'--status',str(self.run_dir/'status.json'),'--run-dir',str(self.run_dir)]
@@ -405,15 +415,11 @@ class App:
     def quit(self):
         self.exiting=True
         if self.process and self.process.poll()is None:self.stop();return
-        self.cleanup_worker();self.notice_watchdog.close();self.tray.close();self.root.destroy()
+        self.cleanup_worker();self.tray.close();self.root.destroy()
     def cleanup_worker(self):
         if self.job:self.job.close();self.job=None
         if self.stop_event:self.stop_event.close();self.stop_event=None
     def poll(self):
-        if self.notice_watchdog.error and not self.notice_reported:
-            self.notice_reported=True;self.stop();self.start_button.configure(state='disabled')
-            self.status.set('使用声明校验失败，已停止控制');self.show()
-            messagebox.showerror('使用声明校验失败',self.notice_watchdog.error+'\n请恢复完整原始软件包后重新启动。',parent=self.root)
         try:
             while True:
                 action=self.events.get_nowait()
@@ -435,7 +441,7 @@ class App:
                 self.job.close();self.job=None;self.status.set('已强制结束异常的控制进程')
             if self.process.poll()is not None:
                 code=self.process.returncode;self.process=None;self.cleanup_worker()
-                self.start_button.configure(state='disabled'if self.notice_reported else'normal');self.stop_button.configure(state='disabled')
+                self.start_button.configure(state='normal');self.stop_button.configure(state='disabled')
                 state=status.get('state');message=status.get('message')or('运行结束'if code==0 else'运行失败，请查看记录中的console.log')
                 self.status.set(message);self.tray.set_status(message);self.show()
                 if self.acceptance:

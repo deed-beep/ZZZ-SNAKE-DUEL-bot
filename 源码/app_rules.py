@@ -47,7 +47,7 @@ class RuleEngine:
 
 def configure_entry(entry,profile):
     flags=profile['strategies']
-    default_bools=all(flags[k]for k in('long_strategy','long_protect','chamber','head_crossings','escape_hints','food_dia','food_bean','food_grn'))
+    default_bools=all(flags[k]for k in('long_strategy','long_protect','chamber','head_crossings','escape_hints','food_dia','food_bean','food_grn','ball_slow'))
     if default_bools and not flags['rules_enabled']and not flags['plugin_enabled']:return entry.Policy
     from policy_clear_route import Policy as Base
     from policy_long_strategy import Policy as Long
@@ -66,13 +66,19 @@ def configure_entry(entry,profile):
             result=super()._decision_state(st,belief)
             if not flags['long_protect']:self._long_priority=False
             return result
+        def _update_long_slow(self,st,result):
+            if flags['ball_slow']:return super()._update_long_slow(st,result)
+            saved=self._ball_motion;self._ball_motion=[]
+            try:return super()._update_long_slow(st,result)
+            finally:self._ball_motion=saved
         def _candidates(self,st,hard):
             items=super()._candidates(st,hard)
             disabled=set(self.app_actions.get('disable_food',[]))
             return[c for c in items if flags.get('food_'+c[0],True)and c[0]not in disabled]
         def _rank_actual_approaches(self,*args,**kwargs):
-            if self.app_actions.get('prefer_survival')or self._long_priority:return []
+            if self.app_actions.get('prefer_survival'):return []
             ranked=super()._rank_actual_approaches(*args,**kwargs)if flags['chamber']and flags['long_strategy']else Base._rank_actual_approaches(self,*args,**kwargs)
+            if self._long_priority:ranked=[r for r in ranked if r[1][0]=='dia']
             weights=self.app_actions.get('food_weights',{})
             target=self.app_actions.get('target_cell')
             if weights:

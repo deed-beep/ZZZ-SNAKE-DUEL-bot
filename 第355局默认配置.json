@@ -1,0 +1,69 @@
+{
+  "schema": 2,
+  "name": "第355局基准默认",
+  "engine_strategy": "round355",
+  "run": {
+    "matches": 1,
+    "infinite": false,
+    "pause_seconds": 1.0,
+    "start_delay": 3.0,
+    "waiting_timeout_minutes": 0.0,
+    "after_start_seconds": 75.0,
+    "save_frames": 3,
+    "pause_on_focus_loss": true,
+    "controller_wakeup": true,
+    "controller_confirm_seconds": 0.35,
+    "controller_retry_seconds": 5.0,
+    "controller_max_attempts": 3
+  },
+  "capture": {
+    "mode": "window",
+    "target_title": "绝区零",
+    "monitor": 1,
+    "manual_board": null,
+    "fit_16_9": true,
+    "viewport": null,
+    "target_hwnd": 0,
+    "lobby_word_threshold": 0.88,
+    "lobby_x_threshold": 0.82,
+    "lobby_waiting_threshold": 0.88
+  },
+  "controls": {
+    "accel_mode": "hold",
+    "cv_threads": 4,
+    "capture_threads": 1,
+    "turn_lead_ms": 170.0,
+    "release_seconds": 75.0,
+    "respawn_release_seconds": 0.7
+  },
+  "strategy_options": {
+    "long_threshold": 35,
+    "long_exit_threshold": 30,
+    "long_protect_at": 45.0,
+    "topology_budget_ms": 3.0,
+    "escape_hint_seconds": 4.0,
+    "ball_slow_radius": 5.0,
+    "ball_slow_hold": 0.75,
+    "combo_interval_cells": 0.75
+  },
+  "strategies": {
+    "late_release": true,
+    "long_strategy": true,
+    "long_protect": true,
+    "chamber": true,
+    "head_crossings": true,
+    "escape_hints": true,
+    "food_dia": true,
+    "food_bean": true,
+    "food_grn": true,
+    "ball_slow": true,
+    "tight_combo": true,
+    "attack_opportunity": true,
+    "rules_enabled": false,
+    "plugin_enabled": false
+  },
+  "config_overrides": {},
+  "literal_overrides": {},
+  "rules": [],
+  "plugin_path": ""
+}

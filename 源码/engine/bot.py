@@ -538,6 +538,11 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
 
     # head from the previous frame, for the hybrid window (see HYBRID_WINDOW)
     hybrid_prev_head = None
+    retry_popup_hits = 0
+    retry_popup_next = 0.
+    import cv2 as _retry_cv2
+    _retry_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'match_retry_text.png')
+    _retry_template=_retry_cv2.imdecode(np.fromfile(_retry_path,dtype=np.uint8),_retry_cv2.IMREAD_GRAYSCALE)
     head_jump_streak = 0          # 连续 head_jump 帧数（见下面的保持航向分支）
     HEAD_JUMP_HOLD_FRAMES = 20    # 最多保持这么久，再长就承认读数真的坏了
     try:
@@ -545,7 +550,7 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
             now = control_time()
             match_accel_mode = endgame_schedule.mode(now, match_started)
             endgame_schedule.enforce(pad)
-            policy.key_boost = match_accel_mode == 'hold'
+            policy.key_boost = match_accel_mode == 'hold' and not bool(getattr(policy,'last',{}).get('long_slow'))
             if pad is not None:
                 pad.service(now)
             if now - t_start > args.minutes * 60:
@@ -641,6 +646,11 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
             # rather than off Phase.entered, which is a UI flag set further down.
             if ph == "PLAYING" and match_started is None:
                 match_started = now
+                # Create a fresh A edge shortly after START; respawn keeps its motion gate.
+                # System readback is logged separately from in-game speed.
+                if match_accel_mode == 'hold':
+                    ensure_pad()
+                    if pad is not None:pad.rearm_accel(wait_for_motion=False,release_seconds=.08)
                 authentic_red = (red is not None and red.eye_state in ('normal', 'item')
                                  and red.head_px is not None and len(red.cells) >= 4)
                 bootstrap_pending = (phase.entry_reason == 'start_overlay'
@@ -675,7 +685,7 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
             if ph == 'PLAYING':
                 if match_accel_mode == 'hold':
                     ensure_pad()
-                    if pad is not None:pad.set_accel(True)
+                    if pad is not None and not bool(getattr(policy,'last',{}).get('long_slow')):pad.set_accel(True)
                 if flags['whiteout']:
                     if not was_whiteout and match_accel_mode == 'hold':
                         if pad is not None:
@@ -695,6 +705,18 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                     frames += 1
                     continue
             if ph == "WAITING":
+                # The known "player not ready" dialog is verified twice from
+                # fresh board captures. A confirms; X is sent only when the
+                # normal lobby detector subsequently recognises the lobby.
+                _retry_gray=_retry_cv2.cvtColor(img,_retry_cv2.COLOR_RGB2GRAY)
+                _retry_roi=_retry_gray[297:331,265:667]
+                _retry_score=float(_retry_cv2.matchTemplate(_retry_roi,_retry_template,_retry_cv2.TM_CCOEFF_NORMED)[0,0]) if _retry_template is not None else 0.
+                retry_popup_hits=retry_popup_hits+1 if _retry_score>=.93 else 0
+                if args.auto_start and retry_popup_hits>=2 and now>=retry_popup_next and control_time()-captured_at<2./GAME_HZ:
+                    ensure_pad()
+                    if pad is not None and pad.tap('a',hold_ms=250):
+                        print('[auto] matching retry dialog confirmed; pressing A',flush=True)
+                        retry_popup_next=now+2.;retry_popup_hits=0
                 # Unknown menus need a human: do not keep a virtual slot that
                 # would prevent their physical controller from starting the game.
                 if pad is not None and not phase.last_info.get('menu_kind') and not args.auto_start:
@@ -767,6 +789,7 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
             # 把全屏泛白标志交给策略：泛白期间画面无信息，红蛇往往会以"死亡闪光"的假位置出现，
             # 必须整帧拒绝，而不是拿这个假头去决策。
             st["whiteout"] = bool(flags["whiteout"])
+            st["_attack_image"] = img
 
             # ---- attention + state analysis.  The 7x7 window on the head is re-measured every
             # frame (diamonds, obstacles, beans) and the periphery only every
@@ -792,6 +815,8 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
 
             red = st["snakes"].get("red")
             head_guard_ok = head_guard.accept(red, now)
+            if pad is not None and (not head_guard_ok or flags['whiteout'] or not phase.input_allowed):
+                pad.cancel_combo('new_unsafe_observation')
             if pad is not None and match_accel_mode == 'hold':
                 if pad.confirm_respawn_motion(red,phase.input_allowed and head_guard_ok,now):
                     print('[bot] active respawn motion confirmed; A released for >=10 game frames before holding',flush=True)
@@ -871,11 +896,12 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                 _hold_dir = getattr(policy, '_sent_dir', None)
                 if _hold_dir is not None and head_jump_streak < HEAD_JUMP_HOLD_FRAMES:
                     head_jump_streak += 1
+                    _jump_accel=(match_accel_mode == 'hold' and not bool(policy.last.get('long_slow')))
                     if pad:
                         pad.apply_decision(tuple(_hold_dir), evidence=True,
-                                           fixed_accel=(True if match_accel_mode == 'hold' else None),
+                                           fixed_accel=(_jump_accel if match_accel_mode == 'hold' else None),
                                            preserve_accel=match_accel_mode == 'hold')
-                    dec = (tuple(_hold_dir), match_accel_mode == 'hold', False, 'head_jump_hold')
+                    dec = (tuple(_hold_dir), _jump_accel, False, 'head_jump_hold')
                 else:
                     if pad:
                         pad.apply_decision(None, evidence=False,
@@ -892,6 +918,8 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
             else:
                 dec = policy.decide(st, belief=st.get('belief'))
                 dec = fixed_accel_decision(dec, match_accel_mode)
+                if match_accel_mode=='hold' and policy.last.get('long_slow'):
+                    dec=(dec[0],False,False,dec[3]+'+long_slow')
                 decided_now = time.perf_counter()
                 # The control delay, chosen by the snake's speed state, computed HERE so that every later
                 # use - the per-frame log and the pacing block - sees it.  It was previously computed only in
@@ -928,6 +956,10 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                         pad.apply_decision(None, evidence=False,
                                            preserve_accel=match_accel_mode == 'hold')
                 elif pad:
+                    # A pending rapid sequence is revoked as soon as the latest
+                    # perception indicates emergency, missing head, or danger.
+                    if dec[3].split('+',1)[0] in ('trapped','emergency_partial','buffer_immediate_escape','buffer_escape_commit','head_jump_hold'):
+                        pad.cancel_combo('emergency_decision')
                     observed_dir = policy.last.get('heading')
                     if observed_dir is None:
                         observed_dir = st.get('belief').facing if st.get('belief') is not None else red.facing
@@ -940,6 +972,7 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                     # boost early.  The policy's own decision is now what holds or releases A;
                     # `preserve_accel` still protects A from incidental releases (brief loss of visual
                     # evidence), which is the behaviour the user asked for.
+                    _previous_pad_pending=pad._turn_pending
                     pad.apply_decision(dec[0], dec[1], dec[2],
                                        observed_dir=observed_dir, now=control_time(),
                                        fixed_accel=(False if dec[1] is False
@@ -947,12 +980,45 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                                                           else match_accel_mode == 'hold')),
                                        preserve_accel=match_accel_mode == 'hold')
                     applied_at = time.perf_counter()
+                    # The route has already passed body, moving-ball and exit checks.
+                    # Only newly issued one-cell U turns can pre-arm the next input.
+                    from tight_combo import plan as make_combo
+                    route=policy.last.get('route') or []
+                    pending=policy.follower.turn_pending
+                    safe=(head_guard_ok and red.head_age==0 and red.eye_state in ('normal','item')
+                          and policy.last.get('path_trust')=='ordered'
+                          and dec[3].startswith(('pickup_dia','pickup_grn','survive_full','survive_cached','emergency_partial'))
+                          and (_previous_pad_pending is None or _previous_pad_pending==observed_dir)
+                          and pending is not None and abs(pending.get('at',-1)-(policy.follower.previous_t or 0.))<.001)
+                    if safe and route:
+                        corridor=[tuple(c) for c in route[:8]]
+                        for kind,snake in st['snakes'].items():
+                            if kind=='red':continue
+                            if any(max(abs(c[0]-e[0]),abs(c[1]-e[1]))<=1
+                                   for c in corridor for e in snake.cells):safe=False;break
+                        for ball in st.get('items',{}).get('ball',[]):
+                            if any(max(abs(c[0]-int(ball[0])),abs(c[1]-int(ball[1])))<=3 for c in corridor):safe=False;break
+                    cp=make_combo(route,pending,observed_dir,float(policy.follower.last_steer_speed or policy.follower.speed_s),
+                                  applied_at-captured_at,safe=safe)
+                    if cp is not None and tuple(dec[0] or ())==cp['first']:
+                        def combo_guard():
+                            try:
+                                import app_runtime_control as runtime
+                                from app_windows import foreground
+                                return not runtime.stop_requested() and foreground(runtime.locator.hwnd)
+                            except Exception:return False
+                        if pad.start_combo(cp,captured_at=captured_at,guard=combo_guard):
+                            # Overlapping two commands invalidates attribution of
+                            # the first turn residual to ordinary lead calibration.
+                            pending['learn']=False
 
             frames += 1
             if log:
                 log.write(json.dumps(dict(
                     f=frames, t=round(now - t_start, 3), phase=ph,
                     whiteout=flags["whiteout"], ms=round(flags["ms"], 2),
+                    attack=policy.last.get('attack'),
+                    expert_review=policy.last.get('expert_review'),
                     red_len=red.length if red else 0,
                     # Distinguishes "the mask is tiny" from "the mask is fine but
                     # the cell conversion is failing".  A live match read length 2
@@ -1003,6 +1069,8 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                     endgame_release=bool(endgame_schedule.latched),
                     long_strategy_active=bool(policy.last.get("long_strategy_active")),
                     long_survival_priority=bool(policy.last.get("long_survival_priority")),
+                    long_slow=bool(policy.last.get('long_slow')),
+                    long_slow_info=policy.last.get('long_slow_info'),
                     long_escape_hints=policy.last.get("long_escape_hints",0),
                     long_head_conflicts=policy.last.get("long_head_conflicts",0),
                     endgame_release_elapsed=endgame_schedule.released_elapsed,
@@ -1017,6 +1085,8 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                     short_player_motion=phase.last_info.get('short_player_motion'),
                     player_evidence_remaining_ms=phase.last_info.get('player_evidence_remaining_ms'),
                     execution=pad.last_execution if pad else None,
+                    combo=pad.combo_snapshot() if pad else None,
+                    virtual_readback=pad.virtual_readback() if pad else None,
                     pad_accel_held=bool(pad is not None and pad._accel),
                     boost_rearm_active=bool(pad is not None and (pad._rearm_at is not None or pad._rearm_waiting)),
                     boost_rearm_events=pad.rearm_events if pad is not None else [],
@@ -1083,6 +1153,11 @@ def main(dry=None, log_on=None, minutes=None, after_start=None, auto_start=None,
                     gem_sources=[[int(e[0]),int(e[1]),str(e[4])]
                                  for e in (st['attention'].gem_best if st.get('attention') is not None else ())],
                     candidate_review=policy._candidate_review,
+                    crossed_pickup_events=getattr(policy,'_crossed_events',[])[-5:],
+                    late_pickup_rejections=getattr(policy,'_late_pickup_rejections',[]),
+                    length_attack_gate=getattr(policy,'_length_gate',{}),
+                    retained_ball_estimates=[dict(center=list(b['p']),velocity=list(b['v']),age=round(float(st.get('t',0.)-b['t']),3),observed=False)
+                        for b in getattr(policy,'_ball_motion',[]) if .001<st.get('t',0.)-b['t']<=.8],
                     pickup_committed=bool(policy._committed_route),
                     # how far each gem is from the nearest wall, so 'are border gems being
                     # collected' can be answered from the record instead of argued about

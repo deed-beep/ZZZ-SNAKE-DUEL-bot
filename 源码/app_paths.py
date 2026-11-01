@@ -1,8 +1,8 @@
 from pathlib import Path
 import os,sys,json,tempfile,uuid
 
-APP_NAME='蛇对蛇助手 2.5'
-APP_VERSION='1.0.3'
+APP_NAME='蛇对蛇助手 v1.1.0'
+APP_VERSION='1.1.0'
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
 ENGINE=BASE/'engine'
 
@@ -12,9 +12,9 @@ data_notice=''
 def data_dir():
     global _data_path,data_notice
     if _data_path is not None:return _data_path
-    override=os.environ.get('SNAKE25_DATA_DIR')
-    p=Path(override)if override else Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'SnakeAssistant25'
-    fallback=Path(tempfile.gettempdir())/'SnakeAssistant25'
+    override=os.environ.get('SNAKE110_DATA_DIR')
+    p=Path(override)if override else Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'SnakeAssistant110'
+    fallback=Path(tempfile.gettempdir())/'SnakeAssistant110'
     original=p
     for candidate in dict.fromkeys((p,fallback)):
         probe=candidate/('.write_check_'+uuid.uuid4().hex)

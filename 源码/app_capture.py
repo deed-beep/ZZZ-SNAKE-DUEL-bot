@@ -2,7 +2,7 @@
 import time
 from pathlib import Path
 import cv2,numpy as np
-from app_paths import ENGINE
+from app_paths import BASE,ENGINE
 from app_image_io import imread
 from app_windows import client_rect,find_target
 
@@ -74,7 +74,10 @@ class AdaptiveLobby:
         if ref is None:raise RuntimeError('缺少大厅识别模板。')
         self.ref=ref[20:110,40:230]
         from app_lobby import LobbyEvidence
-        self.evidence=LobbyEvidence(ref,locator.settings.get('lobby_word_threshold',.88),locator.settings.get('lobby_x_threshold',.82))
+        waiting=imread(BASE/'app_assets'/'lobby_waiting_footer.png',cv2.IMREAD_GRAYSCALE)
+        if waiting is None:raise RuntimeError('缺少等待中识别模板。')
+        self.evidence=LobbyEvidence(ref,locator.settings.get('lobby_word_threshold',.88),locator.settings.get('lobby_x_threshold',.82),
+                                    waiting,locator.settings.get('lobby_waiting_threshold',.88))
     def observe(self):
         viewport=self.locator.viewport(self.sct)
         if viewport is None:return self.evidence.observe(None)
@@ -87,5 +90,6 @@ class AdaptiveLobby:
         except Exception:return self.evidence.observe(None)
     def score(self):return self.observe()['score']
     def visible(self):
-        evidence=self.observe();return evidence['word_visible']and evidence['x_visible']
+        from app_lobby import match_ready
+        return match_ready(self.observe())
     def close(self):self.sct.close()

@@ -20,7 +20,10 @@ def patch_runtime_source(name,text):
         replacement=("            if ph == 'WAITING' and not phase.last_info.get('arena_like'):\n"
                 '                _lobby_evidence = lobby.observe()\n'
                 "                phase.last_info['controller_lobby'] = _lobby_evidence\n"
-                "                if _lobby_evidence['word_visible'] and _lobby_evidence['x_visible']:\n"
+                "                if _lobby_evidence.get('waiting_visible'):\n"
+                "                    phase.last_info['menu_kind'] = 'waiting'\n"
+                "                    _wake_controller(now, _lobby_evidence)\n"
+                "                elif _app_lobby.match_ready(_lobby_evidence):\n"
                 "                    phase.last_info['menu_kind'] = 'lobby'\n"
                 "                    phase.last_info['lobby_score'] = round(_lobby_evidence['score'], 3)\n"
                 "                elif _lobby_evidence['word_visible']:\n"
@@ -29,11 +32,13 @@ def patch_runtime_source(name,text):
         assert anchor in text;text=text.replace(anchor,replacement,1)
         anchor="            if lobby.visible():\n                print('[auto] matching lobby confirmed')"
         replacement=("            _lobby_evidence = lobby.observe()\n"
-            "            if _lobby_evidence['word_visible'] and not _lobby_evidence['x_visible']:\n"
+            "            if _app_lobby.needs_controller(_lobby_evidence):\n"
             '                _wake_controller(tick, _lobby_evidence)\n'
-            "            if _lobby_evidence['word_visible'] and _lobby_evidence['x_visible']:\n"
+            "            if _app_lobby.match_ready(_lobby_evidence) or (_lobby_evidence.get('waiting_visible') and _lobby_evidence['x_visible']):\n"
             "                print('[auto] matching lobby confirmed')")
         assert anchor in text;text=text.replace(anchor,replacement,1)
+        text=text.replace("                    if cp is not None and tuple(dec[0] or ())==cp['first']:",
+            "                    if _desktop.combo_enabled() and cp is not None and tuple(dec[0] or ())==cp['first']:",1)
         text=text.replace('            args.dry = True','            raise RuntimeError("虚拟手柄创建失败，请检查ViGEmBus驱动。") from e',1)
         anchor='        while True:\n            now = control_time()'
         replacement=('        while True:\n            _desktop_state = _desktop.loop_tick(pad)\n'

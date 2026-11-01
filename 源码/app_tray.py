@@ -23,6 +23,7 @@ class Tray:
         self.tooltip=APP_NAME;self.thread=threading.Thread(target=self._run,daemon=True,name='tray-menu')
         self.thread.start();self.ready.wait(3.)
     def _run(self):
+        stage='初始化托盘'
         try:
             k.GetModuleHandleW.argtypes=[W.LPCWSTR];k.GetModuleHandleW.restype=W.HINSTANCE
             u.DefWindowProcW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM];u.DefWindowProcW.restype=LRESULT
@@ -48,7 +49,9 @@ class Tray:
             self._proc=WNDPROC(self._window_proc)
             instance=k.GetModuleHandleW(None);name='SnakeAssistant25Tray_%d'%os.getpid()
             wc=WNDCLASS();wc.lpfnWndProc=self._proc;wc.hInstance=instance;wc.lpszClassName=name
+            stage='注册托盘窗口'
             if not u.RegisterClassW(ctypes.byref(wc)):raise ctypes.WinError()
+            stage='创建托盘窗口'
             self.hwnd=u.CreateWindowExW(0,name,name,0,0,0,0,0,None,None,instance,None)
             if not self.hwnd:raise ctypes.WinError()
             icon=u.LoadImageW(None,str(BASE/'app.ico'),1,32,32,0x10)
@@ -57,12 +60,13 @@ class Tray:
             self.icon=NOTIFY();self.icon.cbSize=ctypes.sizeof(NOTIFY);self.icon.hWnd=self.hwnd
             self.icon.uID=1;self.icon.uFlags=7;self.icon.uCallbackMessage=0x8001;self.icon.hIcon=icon
             self.icon.szTip=self.tooltip[:127]
+            stage='向任务栏添加图标'
             if not shell.Shell_NotifyIconW(0,ctypes.byref(self.icon)):raise ctypes.WinError()
             self.hotkey=bool(u.RegisterHotKey(self.hwnd,1,0x4003,0x77)) # Ctrl+Alt+F8, no autorepeat
             self.ready.set();message=W.MSG()
             while u.GetMessageW(ctypes.byref(message),None,0,0)>0:
                 u.TranslateMessage(ctypes.byref(message));u.DispatchMessageW(ctypes.byref(message))
-        except Exception as exc:self.failed=str(exc);self.ready.set()
+        except Exception as exc:self.failed=stage+'：'+str(exc);self.ready.set()
     def _window_proc(self,hwnd,message,wparam,lparam):
         try:
             if message==0x8001:

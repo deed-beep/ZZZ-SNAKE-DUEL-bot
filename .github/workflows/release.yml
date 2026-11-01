@@ -1,8 +1,8 @@
 name: 发布草稿
 
 # 推送 v* 标签时触发：校验受保护文件，并创建一份草稿 Release。
-# 可运行包（含 _internal、exe、驱动）不在仓库里，构建签名依赖作者本机
-# 私钥，Actions 无法代劳，需要手动把 zip 拖到草稿里再发布。
+# 可运行包（含 _internal、exe、驱动、源码与验收记录）不在仓库里，需要把
+# tools/make_release.ps1 生成的 zip 手动拖到草稿里再发布。
 on:
   push:
     tags: ["v*"]
@@ -23,15 +23,16 @@ jobs:
         with:
           python-version: "3.9"
 
-      - name: 校验基线、声明清单与参数目录
+      - name: 校验基线、签名清单与参数目录
         run: python tools/verify_integrity.py
 
       - name: 创建草稿 Release
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          name: 蛇对蛇助手 2.5 · ${{ github.ref_name }}
+          name: 蛇对蛇助手 · ${{ github.ref_name }}
           generate_release_notes: true
           body: |
-            完整程序请下载下方附件 `SnakeAssistant25-*.zip`，解压后运行 `SnakeAssistant25.exe`。
-            首次使用需先安装包内 ViGEmBus 1.22.0 并重启。仅供学习交流。
+            完整程序请下载下方附件 `蛇对蛇助手v*.zip`，**完整解压**后运行 `SnakeAssistant110.exe`。
+            首次使用需先安装包内 ViGEmBus 1.22.0 并重启；托盘或热键被系统拒绝时改用 `以管理员身份运行.cmd`。
+            校验方式：解压后对照包内 `文件校验.json` 的 SHA-256。仅供学习交流。

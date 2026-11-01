@@ -7,18 +7,19 @@ STRATEGIES={
  'late_release':'到时松开加速键','long_strategy':'长蛇策略总开关','long_protect':'长蛇局末保长',
  'chamber':'长蛇窄口评分','head_crossings':'预测蓝紫蛇头交汇','escape_hints':'复用已验证的逃生路线',
  'food_dia':'主动追钻石','food_bean':'主动追黄豆','food_grn':'主动追加速道具',
+ 'ball_slow':'刺球接近时提前减速','tight_combo':'摇杆与十字键紧凑U/Z连招','attack_opportunity':'顺路短距离堵截机会',
  'rules_enabled':'启用自定义规则','plugin_enabled':'启用本地Python策略插件'}
 DEFAULT={
- 'schema':1,'name':'2.5原版默认',
+ 'schema':2,'name':'第355局基准默认','engine_strategy':'round355',
  'run':{'matches':1,'infinite':False,'pause_seconds':1.,'start_delay':3.,'waiting_timeout_minutes':0.,
         'after_start_seconds':75.,'save_frames':3,'pause_on_focus_loss':True,'controller_wakeup':True,
         'controller_confirm_seconds':.35,'controller_retry_seconds':5.,'controller_max_attempts':3},
  'capture':{'mode':'window','target_title':'绝区零','monitor':1,'manual_board':None,
-            'fit_16_9':True,'viewport':None,'target_hwnd':0,'lobby_word_threshold':.88,'lobby_x_threshold':.82},
+            'fit_16_9':True,'viewport':None,'target_hwnd':0,'lobby_word_threshold':.88,'lobby_x_threshold':.82,'lobby_waiting_threshold':.88},
  'controls':{'accel_mode':'hold','cv_threads':4,'capture_threads':1,'turn_lead_ms':170.,
-             'release_seconds':45.,'respawn_release_seconds':.7},
- 'strategy_options':{'long_threshold':40,'long_exit_threshold':35,'long_protect_at':45.,
-                     'topology_budget_ms':3.,'escape_hint_seconds':4.},
+             'release_seconds':75.,'respawn_release_seconds':.7},
+ 'strategy_options':{'long_threshold':35,'long_exit_threshold':30,'long_protect_at':45.,
+                     'topology_budget_ms':3.,'escape_hint_seconds':4.,'ball_slow_radius':5.,'ball_slow_hold':.75,'combo_interval_cells':.75},
  'strategies':{k:k not in ('rules_enabled','plugin_enabled')for k in STRATEGIES},
  'config_overrides':{},'literal_overrides':{},'rules':[],'plugin_path':''}
 
@@ -37,6 +38,8 @@ def defaults():return deepcopy(DEFAULT)
 
 def validate(profile):
     p=merge(DEFAULT,profile)
+    from app_strategies import STRATEGY_LABELS
+    if p.get('engine_strategy') not in STRATEGY_LABELS:raise ValueError('完整策略无效。')
     def number(section,key,lo,hi,integer=False):
         v=p[section][key]
         if isinstance(v,bool)or not isinstance(v,(int,float))or not math.isfinite(v)or not lo<=v<=hi or(integer and int(v)!=v):
@@ -49,10 +52,12 @@ def validate(profile):
         ('controls','release_seconds',0,600,False),('controls','respawn_release_seconds',.667,10,False),
         ('strategy_options','long_threshold',1,724,True),('strategy_options','long_exit_threshold',1,724,True),
         ('strategy_options','long_protect_at',0,600,False),('strategy_options','topology_budget_ms',0,100,False),
-        ('strategy_options','escape_hint_seconds',0,60,False)]:number(*item)
+        ('strategy_options','escape_hint_seconds',0,60,False),('strategy_options','ball_slow_radius',1,10,False),
+        ('strategy_options','ball_slow_hold',.1,3,False),('strategy_options','combo_interval_cells',.5,1.25,False)]:number(*item)
+    if p['strategy_options']['long_exit_threshold']>=p['strategy_options']['long_threshold']:raise ValueError('退出长蛇策略的长度必须小于进入长度。')
     for item in [('run','controller_confirm_seconds',.1,5,False),('run','controller_retry_seconds',2,60,False),
                  ('run','controller_max_attempts',1,10,True),('capture','lobby_word_threshold',.5,1.,False),
-                 ('capture','lobby_x_threshold',.5,1.,False)]:number(*item)
+                 ('capture','lobby_x_threshold',.5,1.,False),('capture','lobby_waiting_threshold',.5,1.,False)]:number(*item)
     if p['controls']['capture_threads']not in(1,2):raise ValueError('截图线程只能为1或2。')
     if p['controls']['accel_mode']not in('hold','off','adaptive'):raise ValueError('加速模式无效。')
     if p['capture']['mode']not in('window','monitor','manual'):raise ValueError('截图方式无效。')

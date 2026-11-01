@@ -103,7 +103,7 @@ class SingleInstance:
     def __init__(self):
         k.CloseHandle.argtypes=[W.HANDLE]
         k.CreateMutexW.argtypes=[ctypes.c_void_p,W.BOOL,W.LPCWSTR];k.CreateMutexW.restype=W.HANDLE
-        self.handle=k.CreateMutexW(None,False,'Local\\SnakeAssistant25Desktop')
+        self.handle=k.CreateMutexW(None,False,'Local\\SnakeAssistant110Desktop')
         self.already_running=k.GetLastError()==183
         if not self.handle:raise ctypes.WinError()
     def close(self):

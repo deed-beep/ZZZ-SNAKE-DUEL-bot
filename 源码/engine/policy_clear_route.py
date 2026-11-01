@@ -5,6 +5,8 @@ from policy_candidate_sweep import Policy as ReferencePolicy, NEIGH, OPPOSITE, i
 from config import CELL
 from causal_planner import packing_escape
 from sweep_planner import walk,plan_sweep
+from late_pickup_guard import rejection as late_pickup_rejection
+from enemy_wall_guard import blocked_corridor
 
 
 class Policy(ReferencePolicy):
@@ -21,6 +23,8 @@ class Policy(ReferencePolicy):
         self._crossed_low_value={}
         self._pickup_sample=None
         self._low_value_pixels={}
+        self._crossed_events=[]
+        self._contested_missing={}
         self.follower.lead_s=.17
 
     def _route_safe(self,path,red,hard,growth):
@@ -69,6 +73,14 @@ class Policy(ReferencePolicy):
         if route is not None and self._route_safe(route,red,hard,self._geometry_growth):
             self._survival_route=route
             return route,'survive_full'
+        # If ordinary spacing cannot find an exit, search for a compact packed
+        # escape with actual body turnover. The executor still requires fresh
+        # evidence and a clear local corridor before scheduling two turns.
+        if ordered and red.eye_state in ('normal','item') and red.head_age==0:
+            compact=packing_escape(body,self._heading,blocked,growth,1,initial)
+            if compact and walk(body,compact,growth,self._food) is not None and self._route_safe(compact,red,hard,self._geometry_growth):
+                self._survival_route=compact
+                return compact,'survive_full'
         # Explicit emergency, with all unobserved old cells still occupied.
         route=packing_escape(body,self._heading,blocked,growth,spacing,initial,partial=True)
         if route is None:
@@ -76,6 +88,18 @@ class Policy(ReferencePolicy):
         if route and self._route_safe(route,red,hard,self._geometry_growth):
             return route,'emergency_partial'
         return None,'trapped'
+
+    def _buffer_commit(self,red,hard,now):
+        # Avoid replacing a just-sent escape with another direction on the
+        # next noisy head sample. Only keep a still-valid route briefly; a
+        # changed obstacle, head cell or genuine progress cancels the hold.
+        attempt=self._buffer_attempt
+        if not attempt or not 0<=now-attempt['at']<=.16:return None
+        route=attempt.get('route') or []
+        if len(route)<2 or tuple(route[0])!=tuple(red.head_cell):return None
+        if math.dist(red.head_px,attempt['point'])>=6:return None
+        if not self._route_safe(route,red,hard,self._geometry_growth):return None
+        return route
 
     def _buffer_escape(self,red,hard,avoid=None):
         head=red.head_cell;heading=self._heading
@@ -126,9 +150,9 @@ class Policy(ReferencePolicy):
         return d,True,False,why
 
     def _filter_crossed_pickups(self,candidates,st,red,now):
-        # Peripheral item memory can outlive a bean that our head just crossed.
-        # A brief exclusion prevents routing a full U-turn back to that stale
-        # bean. Diamonds retain their independent disappearance verification.
+        # Exclude stale item memory only after a fresh, near-axis head trace
+        # actually crosses the item's measured centre. Diamonds use the tighter
+        # six-pixel gate; tile entry by itself is not evidence of collection.
         self._crossed_low_value={k:t for k,t in self._crossed_low_value.items() if t>now}
         fresh=red.head_age==0 and red.eye_state in ('normal','item')
         point=red.head_px
@@ -138,12 +162,35 @@ class Policy(ReferencePolicy):
             if 4<d2<96**2 and min(abs(dx),abs(dy))<5:
                 for key,pixel in self._low_value_pixels.items():
                     u=((pixel[0]-a[0])*dx+(pixel[1]-a[1])*dy)/d2
-                    if 0<=u<=1 and math.dist(pixel,(a[0]+u*dx,a[1]+u*dy))<10:
-                        self._crossed_low_value[key]=now+1.
+                    tolerance=6. if key[0]=='dia' else 10.
+                    if 0<=u<=1 and math.dist(pixel,(a[0]+u*dx,a[1]+u*dy))<tolerance:
+                        if key not in self._crossed_low_value:
+                            events=getattr(self,'_crossed_events',[])
+                            events.append(dict(kind=key[0],cell=key[1],at=now,from_px=a,to_px=point,center=pixel))
+                            self._crossed_events=events[-20:]
+                        self._crossed_low_value[key]=now+(.8 if key[0]=='dia' else 1.)
         self._pickup_sample=(now,point) if fresh else None
         self._low_value_pixels={(kind,cell):self._item_pixel(st,kind,cell)
-            for kind,value,cell,bonus in candidates if kind in ('bean','grn')}
-        return [c for c in candidates if (c[0],c[2]) not in self._crossed_low_value]
+            for kind,value,cell,bonus in candidates if kind in ('bean','grn','dia')}
+        # A remembered pair may persist after an opponent reaches and eats a
+        # diamond. Temporarily suspend only that candidate after two consecutive
+        # missing observations with an enemy adjacent; an observed diamond
+        # immediately restores it. This is uncertainty, not proof of collection.
+        visible={tuple(map(int,e[:2])) for e in st.get('items',{}).get('dia',[])}
+        enemies=[tuple(c) for kind,snake in st['snakes'].items() if kind!='red' for c in snake.cells]
+        output=[];active=set()
+        for candidate in candidates:
+            kind,_,cell,_=candidate;cell=tuple(cell)
+            if kind=='dia':
+                active.add(cell)
+                if cell in visible:self._contested_missing.pop(cell,None)
+                elif any(abs(cell[0]-e[0])+abs(cell[1]-e[1])<=1 for e in enemies):
+                    self._contested_missing[cell]=self._contested_missing.get(cell,0)+1
+                else:self._contested_missing.pop(cell,None)
+                if self._contested_missing.get(cell,0)>=2:continue
+            if (kind,cell) not in self._crossed_low_value:output.append(candidate)
+        self._contested_missing={k:v for k,v in self._contested_missing.items() if k in active}
+        return output
 
     def _rank_actual_approaches(self,candidates,red,hard,own,st):
         """Rank actual detours before proving the chosen pickup's exit."""
@@ -156,6 +203,11 @@ class Policy(ReferencePolicy):
             turns=sum(a!=b for a,b in zip(directions,directions[1:]))
             reward=5. if kind=='dia' else 2.5 if kind=='grn' else 1.
             cost=(len(path)-1+.35*turns)/reward
+            # Reward only other currently recognised diamonds actually on the
+            # checked approach; later route and exit checks remain mandatory.
+            if kind=='dia' and any(self._food.get(tuple(c),(None,None,None))[2]=='dia'
+                                   for c in path[1:-1]):
+                cost*=.75
             if (kind,cell)==self._active_pickup:cost*=.90
             reviewed.append((cost,(kind,value,cell,bonus),path))
         reviewed.sort(key=lambda row:row[0])
@@ -164,6 +216,7 @@ class Policy(ReferencePolicy):
         return reviewed
 
     def decide(self,st,belief=None):
+        self._late_pickup_rejections=[]
         raw=st['snakes'].get('red')
         if raw is None or raw.head_cell is None or raw.head_px is None:
             self.last={'why':'no_head','target':None}
@@ -176,12 +229,15 @@ class Policy(ReferencePolicy):
         now=float(st.get('t',0.))
         if hasattr(self.follower,'set_context'):
             self.follower.set_context(now,red.length,st.get('item_accel_until',0.),
-                red.eye_state=='item',native=(red.head_age==0 and not ds['head_px_uncertain'] and red.eye_state in ('normal','item')))
+                red.eye_state=='item',native=(red.head_age==0 and not ds['head_px_uncertain'] and
+                                             red.eye_state in ('normal','item') and self.key_boost),
+                match_elapsed=st.get('match_elapsed'))
             self._item_accel_until=self.follower.fast_until
         elif red.eye_state=='item':self._item_accel_until=max(self._item_accel_until,now+.3)
         st['item_accel_until']=max(st.get('item_accel_until',0.),self._item_accel_until)
         self.speed_item_active=st['item_accel_until']>now
         self._heading=self._observed_heading(ds,red,st) or red.facing
+        self._allow_compact_pickup=(red.path_trust=='ordered' and red.head_age==0 and red.eye_state in ('normal','item'))
         if red.head_age==0 and not ds['head_px_uncertain']:
             self.follower.observe(red.head_px,now)
         pending=max(0,min(5,int(getattr(st.get('belief'),'predicted_growth',0))))
@@ -215,6 +271,9 @@ class Policy(ReferencePolicy):
             self._buffer_until=now+.35
             self.follower.turn_pending=None
             attempt=self._buffer_attempt
+            committed=self._buffer_commit(red,hard,now)
+            if committed:
+                return self._emit(red,ds,attempt['dir'],'buffer_escape_commit',committed)
             avoid=(attempt['dir'] if attempt and now-attempt['at']>=.18
                    and math.dist(red.head_px,attempt['point'])<6 else None)
             route=self._buffer_escape(red,hard,avoid)
@@ -222,9 +281,14 @@ class Policy(ReferencePolicy):
                 self._survival_route=route
                 d=(route[1][0]-route[0][0],route[1][1]-route[0][1])
                 if not attempt or d!=attempt['dir'] or math.dist(red.head_px,attempt['point'])>=6:
-                    self._buffer_attempt=dict(dir=d,at=now,point=red.head_px)
+                    self._buffer_attempt=dict(dir=d,at=now,point=red.head_px,route=list(route))
                 return self._emit(red,ds,d,'buffer_immediate_escape',route)
         else:self._buffer_attempt=None
+        # A witnessed close-head lead can justify an earlier strategic change.
+        # The mixin verifies actual body/ball geometry and timed arrival first.
+        if hasattr(self,'_contact_move') and red.eye_state!='buffer':
+            close=self._contact_move(red,ds,hard,own,st)
+            if close is not None:return close
         # Finish a sent bend when its actual future corridor remains free.
         queued=self.follower.turn_pending
         if queued and self._heading!=queued['dir'] and now-queued['at']<=.35:
@@ -246,13 +310,26 @@ class Policy(ReferencePolicy):
         target=None;route=None
         collecting=(st.get('match_elapsed',0.) or 0.)<60. and now>=self._buffer_until
         for _,(kind,value,cell,bonus),path in self._rank_actual_approaches(candidates,red,hard,own,st) if collecting else []:
-            if not self._route_safe(path,red,hard,self._geometry_growth):continue
+            enemy_cells={tuple(c) for color,snake in st['snakes'].items() if color!='red' for c in snake.cells}
+            if kind in ('dia','bean','grn') and blocked_corridor(path,enemy_cells):
+                self._late_pickup_rejections.append(dict(kind=kind,cell=cell,reason='enemy_wall_corridor'))
+                continue
+            if not self._route_safe(path,red,hard,self._geometry_growth):
+                self._late_pickup_rejections.append(dict(kind=kind,cell=cell,reason='route_unsafe'))
+                continue
+            reason=late_pickup_rejection(kind,path,red,float(st.get('match_elapsed') or 0.),
+                self._ball_motion,self._opponent_heads,now,self.follower.speed_s)
+            if reason:
+                self._late_pickup_rejections.append(dict(kind=kind,cell=cell,reason=reason))
+                continue
             segment=max(1,min(3,math.ceil(self.follower.route_speed_s*self.follower.lead_s/CELL)))
             segment=self._post_pickup_spacing(st,path,segment)
             growth=5 if kind=='dia' else 1 if kind=='bean' else 0
             exit_route=self._pickup_escape(path,red,hard,growth,segment=segment,require_tail=red.length>=10,
                 debt=self._geometry_growth,food=self._food,return_route=True)
-            if not exit_route:continue
+            if not exit_route:
+                self._late_pickup_rejections.append(dict(kind=kind,cell=cell,reason='no_escape_witness'))
+                continue
             target=(kind,cell);route=path;self._active_pickup=target
             break
         if route is None:

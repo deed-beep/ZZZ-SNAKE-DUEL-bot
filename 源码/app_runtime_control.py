@@ -3,7 +3,7 @@ import threading,time
 from app_paths import write_json
 
 event=None;profile=None;locator=None;status_path=None
-_lock=threading.Lock();_data={};_done=threading.Event();_paused=False;_last_phase_update=0.;_thread=None;notice_watchdog=None
+_lock=threading.Lock();_data={};_done=threading.Event();_paused=False;_last_phase_update=0.;_thread=None
 
 def configure(stop_event,options,screen,status_file):
     global event,profile,locator,status_path,_data,_paused,_thread
@@ -39,11 +39,6 @@ def menu_options():
 
 def loop_tick(pad):
     global _paused
-    if notice_watchdog:
-        try:notice_watchdog.check()
-        except Exception:
-            if pad is not None:pad.reset()
-            raise
     check_stop()
     if profile is None:return 'run'
     if profile['run']['pause_on_focus_loss']:
@@ -82,3 +77,6 @@ def phase_update(phase,red,now,started):
 def match_started(number,total):update(current=number,total=total,phase='等待大厅 / 匹配')
 def match_completed(number,digest):update(completed=number,length=0,phase='本局结束',result_image=digest.get('result_image'))
 def wait_pause(seconds):return event.wait(seconds)if event else False
+
+def combo_enabled():
+    return profile is None or profile['strategies'].get('tight_combo',True)

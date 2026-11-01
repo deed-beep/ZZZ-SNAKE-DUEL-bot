@@ -1134,11 +1134,18 @@ class Policy:
                 p=tuple(centers.get(('ball',int(bx),int(by)),((bx+.5)*CELL,(by+.5)*CELL)))
                 old=min(unused,key=lambda o:abs(o['p'][0]-p[0])+abs(o['p'][1]-p[1]),default=None)
                 velocity=(0.,0.)
+                variation=0.
+                samples=0
                 if old is not None and 0<now-old['t']<=.4 and max(abs(p[i]-old['p'][i]) for i in (0,1))<2*CELL:
                     unused.remove(old)
                     dt=now-old['t']
-                    velocity=tuple(.6*old['v'][i]+.4*(p[i]-old['p'][i])/dt for i in (0,1))
-                current.append(dict(p=p,t=now,v=velocity))
+                    instant=tuple((p[i]-old['p'][i])/dt for i in (0,1))
+                    velocity=tuple(.6*old['v'][i]+.4*instant[i] for i in (0,1))
+                    samples=old.get('samples',0)+1
+                    if old.get('samples',0):
+                        delta=max(abs(instant[i]-old['v'][i]) for i in (0,1))
+                        variation=min(80.,.6*old.get('variation',0.)+.4*delta)
+                current.append(dict(p=p,t=now,v=velocity,variation=variation,samples=samples))
                 # Only the actual swept footprint, no additional safety ring.
                 footprint=set()
                 # 用户第七批："计算一下蛇头移速，但凡快一点也不会死"。预测窗口从 0.3 s 延长到 0.6 s：
@@ -1154,7 +1161,8 @@ class Policy:
                 # hit the queued turn there, canceling RIGHT and injecting DOWN.
                 # Current/predicted footprints remain here; actual head sweeps
                 # and timed future-corner contact use _ball_hit_at below.
-            self._ball_motion=current+[old for old in unused if 0<=now-old['t']<=.25]
+            from ball_memory import recent
+            self._ball_motion=current+[old for old in unused if recent(old,now)]
             self._opponent_heads=self._opponent_native.update(st['snakes'],now)
             for kind,s in st['snakes'].items():
                 if kind=='red' or not s.head_cell:
@@ -1457,8 +1465,25 @@ class Policy:
         return saved
 
     def _approach(self,key,head,px,heading,hard,own,speed,delay,*args,**kwargs):
-        return self.plans.approach(key,head,px,heading,hard,own,speed,delay,*args,
+        normal=self.plans.approach(key,head,px,heading,hard,own,speed,delay,*args,
             pending=self.follower.turn_pending,geometry_speed=self.follower.route_speed_s,**kwargs)
+        if (not getattr(self,'_allow_compact_pickup',False) or key[0]!='dia' or
+            self.follower.turn_pending is not None or heading not in OPPOSITE or
+            sum(abs(key[1][i]-head[i]) for i in (0,1))>7 or not 150<=speed<=650):
+            return normal
+        axis=0 if heading[0] else 1
+        rem=((head[axis]+.5)*CELL-px[axis])*heading[axis]
+        initial=max(0,min(4,math.ceil((max(0.,speed*delay)-8-rem)/CELL)))
+        length=args[0] if args else 5
+        risk=args[1] if len(args)>1 else kwargs.get('risk')
+        compact=search(head,heading,key[1],hard,own,initial=initial,segment=1,length=length,risk=risk)
+        if not compact or (normal is not None and len(compact)+1>=len(normal)):return normal
+        dirs=[(b[0]-a[0],b[1]-a[1]) for a,b in zip(compact,compact[1:])]
+        for i in range(len(dirs)-2):
+            if (dirs[i] in OPPOSITE and dirs[i+1]!=dirs[i]
+                    and dirs[i+2] in (dirs[i],OPPOSITE[dirs[i]])):
+                return compact
+        return normal
 
     def _planning_blocked(self,head,hard):
         # r036: a native purple tip will cross (21,12) while our route
@@ -1607,10 +1632,10 @@ class Policy:
         return max(options,key=lambda s:(-s['risk'],s['straight'],s['runway'],s['area'])) if options else None
 
     def _ball_hit_at(self,point,after=0.):
+        from ball_memory import predict
         now=self.follower.previous_t or 0.
         for ball in self._ball_motion:
-            age=max(0.,now-ball['t'])+after
-            center=tuple(ball['p'][i]+ball['v'][i]*age for i in (0,1))
+            center,uncertainty=predict(ball,now,after)
             # r066 native frames660--669: dark spiked contour reaches34--35px
             # from the measured core centroid. Radius28 clipped the spikes,
             # so a held-item-speed head was sent past them before turning.
@@ -1618,7 +1643,7 @@ class Policy:
             # measured pixel geometry, not an extra empty grid-cell margin.
             dx=max(0.,abs(point[0]-center[0])-16.5)
             dy=max(0.,abs(point[1]-center[1])-16.5)
-            if dx*dx+dy*dy<=35.5*35.5:return True
+            if dx*dx+dy*dy<=(35.5+uncertainty)**2:return True
         return False
 
     def _ball_swept_hit(self,point,d,distance):

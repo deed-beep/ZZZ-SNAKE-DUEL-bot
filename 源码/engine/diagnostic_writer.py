@@ -29,7 +29,6 @@ class DiagnosticWriter:
 
     def _run(self):
         try:
-            per=self.factory()
             self.folder.mkdir(parents=True,exist_ok=True)
             while not self.stop.is_set() or not self.queue.empty():
                 try:
@@ -39,11 +38,6 @@ class DiagnosticWriter:
                 try:
                     stem=self.folder/f'pf{number:05d}'
                     cv2.imwrite(str(stem)+'.png',cv2.cvtColor(image,cv2.COLOR_RGB2BGR))
-                    w=per.work(image);fam,*_=per.families(w);vis=w.copy()
-                    for key,color in [('red',(0,255,0)),('org',(255,0,255)),
-                                      ('pur',(255,255,0)),('blu',(0,128,255))]:
-                        vis[per.clean(fam[key])]=color
-                    cv2.imwrite(str(stem)+'_mask.png',cv2.cvtColor(vis,cv2.COLOR_RGB2BGR))
                 finally:
                     self.queue.task_done()
         except Exception as exc:

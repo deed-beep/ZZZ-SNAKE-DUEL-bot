@@ -4,6 +4,7 @@ from statistics import median
 import time
 from navigation_candidate_sweep import RouteFollower as BaselineFollower
 from config import CELL
+from turn_calibration import TurnCalibrator
 
 
 class PrecisionFollower(BaselineFollower):
@@ -27,9 +28,13 @@ class PrecisionFollower(BaselineFollower):
         self.native_timing = True
         self._straight_rates = deque(maxlen=5)
         self.last_steer_speed = 0.
+        self._online_calibrator = TurnCalibrator()
+        self._calibration_phase = 'early'
 
-    def set_context(self, now, length, item_until, item_eyes, native=True):
+    def set_context(self, now, length, item_until, item_eyes, native=True, match_elapsed=None):
         now = float(now)
+        if match_elapsed is not None:
+            self._calibration_phase = 'late' if float(match_elapsed)>=25. else 'early'
         # The tracker supplies actual pickup events. Eyes can rescue a missed
         # first pickup, but continuous V-eyes NEVER refresh a ten-second timer.
         self._item_sightings.append((now,bool(item_eyes and native)))
@@ -110,16 +115,16 @@ class PrecisionFollower(BaselineFollower):
                             remaining=float(pending.get('remaining', 0.)),
                             learn=bool(pending.get('learn', True)), native=bool(self.native_timing),
                             length=int(self.length))
-                        if (pending.get('learn', True) and self.native_timing and
-                                pending.get('mode', self.mode) == self.mode and
-                                t-pending['at'] < .6 and abs(error) < 1.5*CELL and self.speed_s > 40):
-                            speed = pending.get('issued_speed', self.speed_s)
-                            remaining = pending.get('remaining', self.lead_s*speed)
-                            delay = self.lead_s if abs(error) < .5*CELL else (remaining+error)/max(40., speed)
-                            if .02 <= delay <= .40:
-                                self._turn_delays.append(delay)
-                            if len(self._turn_delays) >= 3:
-                                self.lead_s = max(.07, min(.32, .5*self.lead_s+.5*median(self._turn_delays)))
+                        eligible=(pending.get('learn', True) and self.native_timing and
+                                  pending.get('mode', self.mode)==self.mode and
+                                  0<t-pending['at']<.6 and self.speed_s>40 and
+                                  pending.get('remaining',0.)>=0. and
+                                  pending.get('calibration_phase','early')==self._calibration_phase)
+                        self.lead_s,change=self._online_calibrator.update(self.mode,self.lead_s,error,float(t),eligible,self._calibration_phase)
+                        self.turn_event['calibration_eligible']=bool(eligible and abs(error)<=40)
+                        self.turn_event['calibration_update']=change
+                        self.turn_event['next_lead_s']=float(self.lead_s)
+                        self.turn_event['calibration_phase']=self._calibration_phase
                         self.turn_pending = None
         self.previous_px = tuple(px)
         self.previous_t = float(t)
@@ -129,10 +134,11 @@ class PrecisionFollower(BaselineFollower):
         measured = self.speed_s
         fresh=[rate*max(.96,min(1.04,1.+self.length_slope*(self.length-length)))
                for at,rate,length in self._straight_rates if 0 <= (self.previous_t or 0.)-at <= .35]
-        # A corner's sampled pause is not a real reduction of item boost.
-        # Use only very recent SAME-mode straight measurements, with at most
-        # 60 px/s compensation; buffer/expiry immediately bypass this floor.
-        if self.fast_active and self.native_timing and len(fresh)>=2:
+        # A sampled corner pause can underestimate speed in either mode.
+        # Require recent same-mode straight observations, and cap adjustment;
+        # invalid/buffer observations immediately bypass this correction.
+        needed=2 if self.fast_active else 3
+        if self.native_timing and len(fresh)>=needed:
             self.speed_s=max(measured,min(median(fresh),measured+60.))
         self.last_steer_speed=float(self.speed_s)
         try:
@@ -140,5 +146,5 @@ class PrecisionFollower(BaselineFollower):
         finally:
             self.speed_s=measured
         if self.turn_pending is not None and self.turn_pending is not previous:
-            self.turn_pending.update(mode=self.mode, issued_lead=float(self.lead_s))
+            self.turn_pending.update(mode=self.mode, issued_lead=float(self.lead_s),calibration_phase=self._calibration_phase)
         return result

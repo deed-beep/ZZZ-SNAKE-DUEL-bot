@@ -61,18 +61,21 @@ def alias_overrides(profile,catalog):
         ('endgame_strategy','EndgameSchedule.__init__',45.,controls['release_seconds']),
         ('input_pad','Pad.rearm_accel',.7,controls['respawn_release_seconds']),
         ('input_pad','Pad.confirm_respawn_motion',.7,controls['respawn_release_seconds']),
-        ('policy_long_strategy','Policy._decision_state',40,opts['long_threshold']),
-        ('policy_long_strategy','Policy._decision_state',35,opts['long_exit_threshold']),
+        ('policy_long_strategy','Policy._decision_state',35,opts['long_threshold']),
+        ('policy_long_strategy','Policy._decision_state',30,opts['long_exit_threshold']),
         ('policy_long_strategy','Policy._decision_state',45.,opts['long_protect_at']),
         ('policy_long_strategy','Policy._rank_actual_approaches',.003,opts['topology_budget_ms']/1000.),
         ('policy_long_strategy','Policy._pickup_escape',4.,opts['escape_hint_seconds']),
-        ('policy_long_strategy','Policy._survive',4.,opts['escape_hint_seconds'])]
+        ('policy_long_strategy','Policy._survive',4.,opts['escape_hint_seconds']),
+        ('policy_long_strategy','nearby_ball',5,opts['ball_slow_radius']),
+        ('policy_long_strategy','Policy._update_long_slow',.75,opts['ball_slow_hold']),
+        ('tight_combo','plan',.75,opts['combo_interval_cells'])]
     for item in catalog['parameters']:
         if item['kind']!='literal':continue
         for module,function,old,new in matches:
             if item['module']==module and(function is None or item['function']==function)and type(item['default'])is not bool and item['default']==old and new!=old:
                 if function in('Policy._pickup_escape','Policy._survive')and 'strategy_now' not in item['context']:continue
-                out[item['id']]=int(new)if item['type']=='int'else float(new)
+                out[item['id']]=float(new) if module=='policy_long_strategy' and function=='nearby_ball' else int(new)if item['type']=='int'else float(new)
     out.update(profile.get('literal_overrides',{}))
     return out
 
@@ -82,7 +85,7 @@ def validate_overrides(profile,catalog):
     for prefix,values in [('config.',profile.get('config_overrides',{})),('',profile.get('literal_overrides',{}))]:
         for key,value in values.items():
             ident=prefix+key;item=by_id.get(ident)
-            if not item:raise ValueError('参数不属于当前2.5版本：'+ident)
+            if not item:raise ValueError('参数不属于当前第355局引擎版本：'+ident)
             if not item['editable']:raise ValueError('此项由屏幕适配或固定棋盘规格管理：'+ident)
             expected=item['type']
             valid=(isinstance(value,bool)if expected=='bool'else

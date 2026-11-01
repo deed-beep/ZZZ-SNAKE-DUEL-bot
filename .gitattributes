@@ -1,6 +1,9 @@
 # 默认把文本文件规范化为 LF 行尾
 * text=auto eol=lf
 
+# Windows 批处理必须保持 CRLF，否则 cmd 解析 label/if 块会出问题
+*.cmd text eol=crlf
+
 # ---- 二进制文件 ----
 *.png binary
 *.jpg binary
@@ -12,27 +15,32 @@
 *.zip binary
 
 # ============================================================
-# 以下文件被 SHA-256 哈希保护（baseline.json / notice_manifest.json），
-# 必须逐字节保持原样：禁止任何换行与编码转换，否则程序会判定
-# 「引擎或声明被修改」并拒绝启动。改动本段前请先阅读 README。
+# 以下文件被 SHA-256 哈希 / RSA 签名保护（baseline.json、
+# notice_manifest.json、notice_manifest.sig），必须逐字节保持原样：
+# 禁止任何换行与编码转换，否则程序会判定「引擎或声明被修改」。
+# 1.1.0 起交付包里的这些文件是 CRLF，仓库也必须原样保存。
+# 改动本段前请先阅读 README。
 # ============================================================
 源码/engine/**              -text
 源码/parameter_catalog.json -text
 源码/app_assets/**          -text
 源码/app.ico                binary
+源码/capture_deps/**        -text
+源码/engines/**             -text
+源码/实机代码快照/**        -text
 
-# 第三方许可原文与驱动来源说明按原样保存，不做行尾转换
-第三方许可/**               -text
-驱动安装包/**               -text
+# 声明正文本身参与签名，必须与清单登记的原字节一致
+使用声明与免责声明.txt       -text
+源码/使用声明与免责声明.txt  -text
 
 # 以下文件不属于哈希保护范围，但按原始字节保存，避免首次提交时
 # 出现 CRLF 归一化提示，让仓库与交付包逐字节可复现
 源码/baseline.json          -text
 源码/app_notice_anchor.py   -text
 runtime_versions.json       -text
+第355局默认配置.json         -text
+源码/第355局默认配置.json    -text
+源码/更新说明_1.1.0.md       -text
+更新说明_1.1.0.md           -text
 更新说明_1.0.1.md           -text
 更新说明_1.0.2.md           -text
-
-# 声明正文本身参与签名，固定 LF 行尾
-使用声明与免责声明.txt       text eol=lf
-源码/使用声明与免责声明.txt  text eol=lf

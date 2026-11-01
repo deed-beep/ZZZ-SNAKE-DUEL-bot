@@ -13,11 +13,59 @@ CATALOG=read_json(BASE/'parameter_catalog.json')
 _scratch=None
 
 class SoftwareTests(unittest.TestCase):
-    def test_notice_manifest_rejects_missing_and_modified_declaration(self):
+    def test_round355_named_settings_reach_the_actual_engine(self):
+        p=defaults();p['strategy_options'].update(long_threshold=50,long_exit_threshold=20,ball_slow_radius=7.5,ball_slow_hold=1.1,combo_interval_cells=1.)
+        values=alias_overrides(p,CATALOG)
+        ns={};loader=TuneLoader('policy_long_strategy',ENGINE/'policy_long_strategy.py',p,values,_scratch)
+        exec(loader.source_to_code(loader.path.read_bytes(),str(loader.path)),ns)
+        ball={'p':(230.,0.),'v':(0.,0.),'t':10.}
+        self.assertTrue(ns['nearby_ball']((0.,0.),[ball],10.))
+        import policy_long_strategy as original
+        self.assertFalse(original.nearby_ball((0.,0.),[ball],10.))
+        policy=ns['Policy']();state={'snakes':{'red':SimpleNamespace(head_age=0,length=40)}}
+        with patch.object(ns['BaselinePolicy'],'_decision_state',side_effect=lambda st,belief:{'length':st['snakes']['red'].length}):
+            for _ in range(3):policy._decision_state(state,None)
+            self.assertFalse(policy.long_active)
+            state['snakes']['red'].length=50
+            for _ in range(2):policy._decision_state(state,None)
+            self.assertTrue(policy.long_active)
+            state['snakes']['red'].length=19
+            for _ in range(3):policy._decision_state(state,None)
+            self.assertFalse(policy.long_active)
+        red=SimpleNamespace(head_cell=(1,1),head_px=(48.,48.),length=40,cells={(1,1)})
+        policy.long_active=True;policy._strategy_now=10.;policy._ball_motion=[{'p':(80.,48.),'v':(0.,0.),'t':10.}]
+        policy._update_long_slow({'snakes':{'red':red}},((1,0),True,False,'pickup_dia'))
+        self.assertAlmostEqual(policy._long_slow_until,11.1)
+        ns={};loader=TuneLoader('tight_combo',ENGINE/'tight_combo.py',p,values,_scratch)
+        exec(loader.source_to_code(loader.path.read_bytes(),str(loader.path)),ns)
+        combo=ns['plan']([(2,2),(3,2),(3,3),(2,3)],{'dir':(0,1),'cell':(3,2),'remaining':50.,'issued_lead':.17},(1,0),320.,.02,safe=True)
+        self.assertAlmostEqual(combo['interval'],.1)
+
+    def test_round355_switches_control_ball_slow_attack_and_combo(self):
+        import run_precise_candidate as entry,app_runtime_control as control
+        from app_strategies import policy_for
+        from app_rules import configure_entry
+        p=defaults();self.assertIn('AttackMixin',[c.__name__ for c in policy_for(entry,'round355',p).__mro__])
+        p['strategies']['attack_opportunity']=False
+        self.assertIs(policy_for(entry,'round355',p),entry.Policy)
+        red=SimpleNamespace(head_cell=(1,1),head_px=(48.,48.),length=40,cells={(1,1)})
+        for enabled in (True,False):
+            p['strategies']['ball_slow']=enabled;policy=configure_entry(entry,p)();policy.long_active=True;policy._strategy_now=10.
+            policy._ball_motion=[{'p':(80.,48.),'v':(0.,0.),'t':10.}]
+            policy._update_long_slow({'snakes':{'red':red}},((1,0),True,False,'pickup_dia'))
+            self.assertEqual(policy._long_slow_until>10.,enabled)
+            self.assertEqual(len(policy._ball_motion),1)
+        saved=control.profile
+        try:
+            control.profile=p;p['strategies']['tight_combo']=False;self.assertFalse(control.combo_enabled())
+            p['strategies']['tight_combo']=True;self.assertTrue(control.combo_enabled())
+        finally:control.profile=saved
+
+    def test_notice_signature_rejects_missing_and_modified_declaration(self):
         import shutil
         from app_notice import verify_at,NOTICE_NAME,NoticeIntegrityError
         folder=_scratch/'notice_copy';resources=folder/'resources';(resources/'app_assets').mkdir(parents=True)
-        shutil.copy2(BASE/'app_assets/notice_manifest.json',resources/'app_assets/notice_manifest.json')
+        for name in('notice_manifest.json','notice_manifest.sig'):shutil.copy2(BASE/'app_assets'/name,resources/'app_assets'/name)
         original=(BASE.parent/NOTICE_NAME if getattr(sys,'frozen',False)else BASE/NOTICE_NAME).read_bytes()
         # In a portable build the visible declaration is next to the exe.
         if getattr(sys,'frozen',False):original=(Path(sys.executable).parent/NOTICE_NAME).read_bytes()
@@ -27,33 +75,84 @@ class SoftwareTests(unittest.TestCase):
         with self.assertRaises(NoticeIntegrityError):verify_at(folder,resources,False)
         target.write_bytes(original+b'\nchanged')
         with self.assertRaises(NoticeIntegrityError):verify_at(folder,resources,False)
+        target.write_bytes(original);signature=resources/'app_assets/notice_manifest.sig';data=signature.read_bytes();signature.write_bytes(bytes([data[0]^1])+data[1:])
+        with self.assertRaises(NoticeIntegrityError):verify_at(folder,resources,False)
 
-    def test_manifest_detects_modified_protected_resource(self):
-        from app_notice import verify_at,NOTICE_NAME,NoticeIntegrityError
-        folder=_scratch/'resource_copy';resources=folder/'resources';(resources/'app_assets').mkdir(parents=True)
-        notice=(Path(sys.executable).parent/NOTICE_NAME if getattr(sys,'frozen',False)else BASE/NOTICE_NAME).read_bytes()
-        (folder/NOTICE_NAME).write_bytes(notice)
-        target=resources/'engine/assets/probe.bin';target.parent.mkdir(parents=True);target.write_bytes(b'original')
-        manifest={'schema':1,'author':'101010','notice_file':NOTICE_NAME,'notice_sha256':hashlib.sha256(notice).hexdigest(),
-            'resources':{'engine/assets/probe.bin':hashlib.sha256(b'original').hexdigest()}}
-        (resources/'app_assets/notice_manifest.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf8')
-        self.assertIn('101010',verify_at(folder,resources,True))
-        target.write_bytes(b'modified')
-        with self.assertRaises(NoticeIntegrityError):verify_at(folder,resources,True)
+    def test_windows_signature_verification_and_protected_resources(self):
+        from app_notice import signature_valid,verify_distribution
+        payload=(BASE/'app_assets/notice_manifest.json').read_bytes();signed=(BASE/'app_assets/notice_manifest.sig').read_bytes()
+        self.assertTrue(signature_valid(payload,signed));self.assertFalse(signature_valid(payload+b' ',signed));self.assertFalse(signature_valid(payload,signed[:-1]))
+        self.assertIn('软件作者：101010',verify_distribution())
 
-    def test_notice_watchdog_stops_controller_without_waiting_for_focus(self):
+    def test_notice_changes_do_not_interrupt_active_control(self):
         import app_notice,app_runtime_control as control
-        old=control.notice_watchdog
+        old_event,old_profile=control.event,control.profile
+        control.event=None;control.profile=None
         with patch.object(app_notice,'verify_distribution',side_effect=app_notice.NoticeIntegrityError('removed')):
-            guard=app_notice.NoticeWatchdog(interval=.01)
             try:
-                deadline=time.monotonic()+2
-                while not guard.error and time.monotonic()<deadline:time.sleep(.01)
-                self.assertEqual(guard.error,'removed');control.notice_watchdog=guard
                 pad=SimpleNamespace(reset=__import__('unittest').mock.Mock())
-                with self.assertRaises(app_notice.NoticeIntegrityError):control.loop_tick(pad)
-                pad.reset.assert_called_once()
-            finally:control.notice_watchdog=old;guard.close()
+                for _ in range(5):self.assertEqual(control.loop_tick(pad),'run')
+                pad.reset.assert_not_called();app_notice.verify_distribution.assert_not_called()
+            finally:control.event=old_event;control.profile=old_profile
+
+    def test_notice_reminder_can_cancel_accept_and_reuse_confirmation(self):
+        import app_notice
+        from unittest.mock import Mock
+        folder=_scratch/'reminder_notice';folder.mkdir()
+        original=app_notice.distribution_root()/app_notice.NOTICE_NAME
+        target=folder/app_notice.NOTICE_NAME;target.write_bytes(original.read_bytes())
+        old=app_notice._acknowledged.copy();app_notice._acknowledged.clear()
+        try:
+            with patch.object(app_notice,'distribution_root',return_value=folder):
+                ask=Mock(return_value=False)
+                self.assertTrue(app_notice.confirm_notice(ask=ask));ask.assert_not_called()
+                target.unlink()
+                self.assertTrue(app_notice.notice_warning())
+                self.assertFalse(app_notice.confirm_notice(ask=ask));ask.assert_called_once()
+                ask.return_value=True;self.assertTrue(app_notice.confirm_notice(ask=ask))
+                self.assertEqual(ask.call_count,2)
+                self.assertTrue(app_notice.confirm_notice(ask=ask));self.assertEqual(ask.call_count,2)
+                text=app_notice.display_notice();self.assertIn('软件作者：101010',text);self.assertIn('内置',text)
+                target.write_bytes(original.read_bytes()+b'\nchanged')
+                self.assertTrue(app_notice.confirm_notice(ask=ask));self.assertEqual(ask.call_count,3)
+                with patch('builtins.print')as output:
+                    app_notice.log_notice_warning()
+                    self.assertIn('继续运行',output.call_args[0][0])
+        finally:app_notice._acknowledged.clear();app_notice._acknowledged.update(old)
+
+    def test_notice_startup_cancel_skips_gui_and_accept_opens_it(self):
+        import app,app_notice,app_windows,app_gui
+        for accepted in(False,True):
+            with patch.object(sys,'argv',['app.py']),patch.object(app_notice,'confirm_notice',return_value=accepted)as confirm,\
+                 patch.object(app_windows,'SingleInstance')as singleton,patch.object(app_gui,'App')as gui:
+                singleton.return_value.already_running=False
+                self.assertEqual(app.main(),0);confirm.assert_called_once()
+                singleton.return_value.close.assert_called_once()
+                if accepted:gui.return_value.run.assert_called_once()
+                else:gui.assert_not_called()
+
+    def test_worker_notice_failure_is_logged_without_blocking_game_loop(self):
+        import app_worker,app_notice,app_windows,app_engine_loader,app_runtime_control as control,bot,run_series
+        from unittest.mock import Mock
+        folder=_scratch/'reminder_worker';folder.mkdir()
+        profile=defaults();profile['run']['start_delay']=0
+        profile_path=folder/'profile.json';write_json(profile_path,profile)
+        event=SimpleNamespace(wait=lambda delay:False,is_set=lambda:False,close=Mock())
+        old_stdout,old_stderr,old_argv=sys.stdout,sys.stderr,sys.argv
+        names=('Policy','Perception','StateAnalysis','Vision','LobbyDetector');old_attrs={key:getattr(bot,key)for key in names}
+        try:
+            with patch.object(app_notice,'verify_distribution',side_effect=app_notice.NoticeIntegrityError('missing signature')),\
+                 patch.object(app_windows,'StopEvent',return_value=event),patch.object(app_windows,'driver_installed',return_value=True),\
+                 patch.object(app_engine_loader,'install'),patch.object(control,'configure'),patch.object(control,'update'),\
+                 patch.object(control,'finish')as finish,patch.object(run_series,'main')as game_loop:
+                self.assertEqual(app_worker.run_worker(str(profile_path),'unused',str(folder/'status.json'),folder),0)
+                game_loop.assert_called_once();finish.assert_called_once()
+                event.close.assert_called_once()
+        finally:
+            stream=sys.stdout;sys.stdout=old_stdout;sys.stderr=old_stderr;sys.argv=old_argv
+            if stream is not old_stdout:stream.close()
+            for key,value in old_attrs.items():setattr(bot,key,value)
+        self.assertIn('提醒模式：继续运行',(folder/'console.log').read_text(encoding='utf8'))
 
     def test_supplied_icon_has_windows_sizes(self):
         from PIL import Image
@@ -62,7 +161,7 @@ class SoftwareTests(unittest.TestCase):
 
     def test_baseline_source_integrity(self):
         baseline=read_json(BASE/'baseline.json')
-        for relative,digest in baseline['sha256'].items():
+        for relative,digest in baseline['files'].items():
             self.assertEqual(hashlib.sha256((ENGINE/relative).read_bytes()).hexdigest(),digest,relative)
 
     def test_default_profile_preserves_original_policy_and_timing(self):
@@ -70,9 +169,9 @@ class SoftwareTests(unittest.TestCase):
         from app_rules import configure_entry
         from endgame_strategy import EndgameSchedule
         self.assertIs(configure_entry(entry,defaults()),entry.Policy)
-        self.assertEqual(alias_overrides(defaults(),CATALOG),{})
+        self.assertEqual(list(alias_overrides(defaults(),CATALOG).values()),[75.])
         self.assertEqual(entry.Policy().follower.lead_s,.17)
-        schedule=EndgameSchedule();self.assertEqual(schedule.mode(44.9,0),'hold');self.assertEqual(schedule.mode(45.,0),'off')
+        schedule=EndgameSchedule();self.assertEqual(schedule.mode(74.9,0),'hold');self.assertEqual(schedule.mode(75.,0),'off')
         self.assertEqual(schedule.mode(46.,None),'off')
 
     def test_profile_round_trip_and_validation(self):
@@ -97,8 +196,8 @@ class SoftwareTests(unittest.TestCase):
             return original_open(path,*args,**kwargs)
         app_paths._data_path=None;app_paths.data_notice=''
         try:
-            with patch.dict(os.environ,{'SNAKE25_DATA_DIR':str(primary)}),patch.object(app_paths.tempfile,'gettempdir',return_value=str(_scratch)),patch.object(Path,'open',guarded_open):
-                chosen=app_paths.data_dir();self.assertEqual(chosen,_scratch/'SnakeAssistant25');self.assertEqual(len(attempts),1)
+            with patch.dict(os.environ,{'SNAKE110_DATA_DIR':str(primary)}),patch.object(app_paths.tempfile,'gettempdir',return_value=str(_scratch)),patch.object(Path,'open',guarded_open):
+                chosen=app_paths.data_dir();self.assertEqual(chosen,_scratch/'SnakeAssistant110');self.assertEqual(len(attempts),1)
                 self.assertTrue(app_paths.data_notice);self.assertEqual(read_json(chosen/'profile.json'),defaults())
                 write_json(chosen/'profile.json',{'updated':True});self.assertEqual(read_json(chosen/'profile.json'),{'updated':True})
             target=_scratch/'atomic_original.json';write_json(target,{'old':True})
@@ -225,6 +324,67 @@ class SoftwareTests(unittest.TestCase):
         p=Pad();g=ControllerModeGate()
         for tick in(0,.5,1.):self.assertFalse(wake_controller(g,missing,tick,p,lambda:p,lambda:missing,dry=True))
         self.assertEqual(p.calls,[])
+
+    def test_waiting_text_and_disabled_x_across_resolutions(self):
+        from app_lobby import LobbyEvidence,match_ready,needs_controller
+        from app_image_io import imread
+        reference=imread(ENGINE/'assets/lobby_footer.png',cv2.IMREAD_GRAYSCALE)
+        waiting=imread(BASE/'app_assets/lobby_waiting_footer.png',cv2.IMREAD_GRAYSCALE)
+        controller=imread(BASE/'app_assets/lobby_waiting_controller_footer.png',cv2.IMREAD_GRAYSCALE)
+        detector=LobbyEvidence(reference,waiting_reference=waiting)
+        for source,x_visible in((waiting,False),(controller,True)):
+            for width,height in((210,62),(315,94),(420,125),(630,188)):
+                scaled=cv2.resize(cv2.resize(source,(width,height),interpolation=cv2.INTER_AREA),(420,125),interpolation=cv2.INTER_AREA)
+                evidence=detector.observe(scaled)
+                self.assertTrue(evidence['waiting_visible'],str((width,evidence)))
+                self.assertEqual(evidence['x_visible'],x_visible,str((width,evidence)))
+                self.assertFalse(evidence['word_visible']);self.assertFalse(match_ready(evidence))
+                self.assertEqual(needs_controller(evidence),not x_visible)
+        for source in(reference,imread(BASE/'app_assets/lobby_keyboard_footer.png',cv2.IMREAD_GRAYSCALE),np.zeros_like(waiting)):
+            self.assertFalse(detector.observe(source)['waiting_visible'])
+        # Conflicting recognition always favors waiting over pressing X.
+        self.assertFalse(match_ready(dict(word_visible=True,waiting_visible=True,x_visible=True)))
+
+    def test_waiting_menu_wakeup_rechecks_current_screen_and_stops_at_grey_x(self):
+        from app_lobby import ControllerModeGate,wake_controller
+        from unittest.mock import Mock
+        waiting=dict(waiting_visible=True,word_visible=False,x_visible=False)
+        grey_x=dict(waiting_visible=True,word_visible=False,x_visible=True)
+        unknown=dict(waiting_visible=False,word_visible=False,x_visible=False)
+        pad=SimpleNamespace(reset=Mock(),tap=Mock(return_value=True));gate=ControllerModeGate()
+        self.assertFalse(wake_controller(gate,waiting,0,pad,lambda:pad,lambda:waiting))
+        self.assertFalse(wake_controller(gate,waiting,.4,pad,lambda:pad,lambda:grey_x))
+        self.assertFalse(wake_controller(gate,waiting,.5,pad,lambda:pad,lambda:unknown))
+        pad.tap.assert_not_called()
+        self.assertTrue(wake_controller(gate,waiting,.6,pad,lambda:pad,lambda:waiting))
+        pad.tap.assert_called_once_with('start',hold_ms=160)
+        for tick in(.8,1.,6.,12.):
+            self.assertFalse(wake_controller(gate,grey_x,tick,pad,lambda:pad,lambda:grey_x))
+        self.assertEqual(pad.tap.call_count,1)
+
+    def test_waiting_runtime_hook_never_dispatches_x_or_a(self):
+        from app_engine_loader import patch_runtime_source
+        import app_lobby,bot
+        from unittest.mock import Mock
+        source=patch_runtime_source('bot',(ENGINE/'bot.py').read_text(encoding='utf-8-sig'))
+        tree=ast.parse(source)
+        hook=next(node for node in ast.walk(tree)if isinstance(node,ast.If)
+            and "ph == 'WAITING'"in ast.unparse(node.test)
+            and "phase.last_info.get('arena_like')"in ast.unparse(node.test))
+        snippet=compile(ast.Module(body=[hook],type_ignores=[]),'<waiting hook>','exec')
+        for x_visible in(False,True):
+            evidence=dict(waiting_visible=True,word_visible=True,x_visible=x_visible,score=1.)
+            phase=SimpleNamespace(last_info={'arena_like':False,'menu_kind':'lobby'})
+            wake=Mock();scope=dict(ph='WAITING',phase=phase,lobby=SimpleNamespace(observe=lambda:evidence),
+                                  _app_lobby=app_lobby,_wake_controller=wake,now=1.)
+            exec(snippet,scope)
+            self.assertEqual(phase.last_info['menu_kind'],'waiting');wake.assert_called_once_with(1.,evidence)
+            menu=bot.MenuGate()
+            for tick in(1.,2.,20.):self.assertIsNone(menu.action(phase.last_info,tick))
+            # Even stale lobby evidence is rechecked by AdaptiveLobby.visible.
+            from app_capture import AdaptiveLobby
+            lobby=AdaptiveLobby.__new__(AdaptiveLobby);lobby.observe=lambda:evidence
+            self.assertFalse(lobby.visible())
 
     def test_strategy_rule_actions_and_errors(self):
         from app_rules import RuleEngine,matches
