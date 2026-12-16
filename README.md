@@ -2,6 +2,8 @@
 
 **蛇对蛇助手 v1.1.0** — 《绝区零》「蛇对蛇」自动游玩助手
 
+> **最新测试版本（2026-12-13）**：SnakeVSCode 三版本复现包 → [测试版/SnakeVSCode_20261213/](测试版/SnakeVSCode_20261213/)（完整包见 [Release test-20261213](https://github.com/deed-beep/ZZZ-SNAKE-DUEL-bot/releases/tag/test-20261213)）
+
 ![Python](https://img.shields.io/badge/Python-3.9-3776AB?logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4?logo=windows&logoColor=white)
 ![Version](https://img.shields.io/badge/Version-1.1.0-2ea44f)
@@ -15,6 +17,7 @@
 
 ## 目录
 
+- [最新测试版本](#最新测试版本)
 - [项目简介](#项目简介)
 - [系统要求](#系统要求)
 - [下载与安装](#下载与安装)
@@ -32,6 +35,20 @@
 - [许可](#许可)
 - [第三方组件](#第三方组件)
 - [更新日志](#更新日志)
+
+## 最新测试版本
+
+**SnakeVSCode 三版本复现包（2026-12-13）** 是独立于下方 v1.1.0 桌面稳定版的最新测试版本。
+
+| 版本 | 说明 |
+| --- | --- |
+| `base114` | 114 格原局复现：六局全量 CNN，原时序跟踪与蛇眼纠正，原 CfC 选路 |
+| `diamond4` | 四倍距离优先采钻：加短时和长时运动分支，钻石可达距离严格小于黄豆距离四倍时优先走最短采钻方向 |
+| `context` | 长时运动 CNN：加短时和长时运动分支，原 CfC 选路 |
+
+- 代码与权重：[测试版/SnakeVSCode_20261213/](测试版/SnakeVSCode_20261213/)（[仓库说明](测试版/SnakeVSCode_20261213/仓库说明.md)）
+- 完整可运行压缩包：Release [test-20261213](https://github.com/deed-beep/ZZZ-SNAKE-DUEL-bot/releases/tag/test-20261213)
+- 仓库版不含 `platform/bin/ffmpeg.exe`、`reference/对局.mkv` 与 `reference/GPU决策实机.jsonl`，这三项在 Release 压缩包内；直接运行请下载完整 zip。
 
 ## 项目简介
 

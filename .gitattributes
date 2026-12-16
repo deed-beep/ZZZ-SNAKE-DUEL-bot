@@ -13,6 +13,7 @@
 *.dll binary
 *.pyd binary
 *.zip binary
+*.pt binary
 
 # ============================================================
 # 以下文件被 SHA-256 哈希 / RSA 签名保护（baseline.json、

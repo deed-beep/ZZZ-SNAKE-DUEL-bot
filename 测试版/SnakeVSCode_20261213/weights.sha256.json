@@ -1,0 +1,24 @@
+{
+  "base114": {
+    "交付/GPU决策闭环/global_cfc_v3.pt": "e5dc192a45f3419edc3e26ed39d60908f1f1eadbc72c49b2a061b756e6213870",
+    "交付/grid18_gpu.torchscript.pt": "5bea62099046e46f86e7166487f52ef5cac910a1d10ea1521c078eed4ead3eeb",
+    "交付/三轮蛇头CNN/all6_aligned.pt": "ead994945b6e6827bfb31ac8fb6c581784df4387c0d6cfa3e08d22f2173b0e7a",
+    "交付/三轮蛇头CNN/all6_aligned_presence.pt": "5ac71382e4ed2f094c299e04fd4abd922afc1fb5d4a6c40c0495473e5bf6d143"
+  },
+  "diamond4": {
+    "交付/GPU决策闭环/global_cfc_v3.pt": "e5dc192a45f3419edc3e26ed39d60908f1f1eadbc72c49b2a061b756e6213870",
+    "交付/grid18_gpu.torchscript.pt": "5bea62099046e46f86e7166487f52ef5cac910a1d10ea1521c078eed4ead3eeb",
+    "交付/三轮蛇头CNN/all6_aligned.pt": "ead994945b6e6827bfb31ac8fb6c581784df4387c0d6cfa3e08d22f2173b0e7a",
+    "交付/三轮蛇头CNN/all6_aligned_presence.pt": "5ac71382e4ed2f094c299e04fd4abd922afc1fb5d4a6c40c0495473e5bf6d143",
+    "交付/三轮蛇头CNN/context_full.pt": "1c1a1f1129035f5248e5b07f0eff48b1cec55f2a82daa521e12ee2728c0929ba",
+    "交付/三轮蛇头CNN/motion_full.pt": "e2731f83b15b94ce2201dd3db23d16215cff2a709f7292c93167ac954ef90fcc"
+  },
+  "context": {
+    "交付/GPU决策闭环/global_cfc_v3.pt": "e5dc192a45f3419edc3e26ed39d60908f1f1eadbc72c49b2a061b756e6213870",
+    "交付/grid18_gpu.torchscript.pt": "5bea62099046e46f86e7166487f52ef5cac910a1d10ea1521c078eed4ead3eeb",
+    "交付/三轮蛇头CNN/all6_aligned.pt": "ead994945b6e6827bfb31ac8fb6c581784df4387c0d6cfa3e08d22f2173b0e7a",
+    "交付/三轮蛇头CNN/all6_aligned_presence.pt": "5ac71382e4ed2f094c299e04fd4abd922afc1fb5d4a6c40c0495473e5bf6d143",
+    "交付/三轮蛇头CNN/context_full.pt": "1c1a1f1129035f5248e5b07f0eff48b1cec55f2a82daa521e12ee2728c0929ba",
+    "交付/三轮蛇头CNN/motion_full.pt": "e2731f83b15b94ce2201dd3db23d16215cff2a709f7292c93167ac954ef90fcc"
+  }
+}

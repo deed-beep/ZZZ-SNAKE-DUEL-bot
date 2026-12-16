@@ -1,0 +1,32 @@
+{
+  "base114": {
+    "title": "01 114格原局复现",
+    "vision": "full",
+    "alignment": "timed",
+    "resource": "original",
+    "rivals": "original",
+    "variant": "v3",
+    "weights": "all6_aligned",
+    "source": "全局CfC_v3_20261213_171457_703537"
+  },
+  "diamond4": {
+    "title": "02 四倍距离优先采钻",
+    "vision": "context",
+    "alignment": "timed",
+    "resource": "diamond4",
+    "rivals": "original",
+    "variant": "v3",
+    "weights": "all6_aligned+motion13+context13",
+    "source": "全局CfC_v3_20261213_174951_815804"
+  },
+  "context": {
+    "title": "03 长时运动CNN",
+    "vision": "context",
+    "alignment": "timed",
+    "resource": "original",
+    "rivals": "original",
+    "variant": "v3",
+    "weights": "all6_aligned+motion13+context13",
+    "source": "全局CfC_v3_20261213_174419_213890"
+  }
+}

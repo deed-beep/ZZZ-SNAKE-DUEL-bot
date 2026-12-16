@@ -1,0 +1,7 @@
+{
+  "python.defaultInterpreterPath": "C:/Hearth/models/.venv/Scripts/python.exe",
+  "files.encoding": "utf8",
+  "files.exclude": {
+    "**/__pycache__": true
+  }
+}

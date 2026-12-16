@@ -1,0 +1,104 @@
+{
+  "round": "全局CfC_v3_20261213_174419_213890",
+  "duration_s": 60.35,
+  "decisions": 2819,
+  "observed_frames": 2819,
+  "diamond_crossing_estimate": 18,
+  "green_crossing_estimate": 2,
+  "green_estimate_seconds": [
+    5.112,
+    34.779
+  ],
+  "before_whiteout": [],
+  "a_command_time_fraction": 1.0,
+  "a_ratio_coverage_s": 60.14,
+  "crop_age_ms": 22.92,
+  "crop_age_p95_ms": 30.86,
+  "a_readback_held": 0,
+  "a_readback_samples": 0,
+  "direction_report_turns": 111,
+  "direction_report_peak_per_s": 6,
+  "movement_verified_turns": 110,
+  "movement_verified_turns_per_s": 1.82,
+  "movement_peak_turns_per_s": 6,
+  "native_eye_frames": 1888,
+  "first_direction_frame_s": 0.0,
+  "first_direction_report_ms": 36.73,
+  "first_direction_under_start": true,
+  "route_reasons": {
+    "global_lnn": 2256,
+    "global_pending": 563
+  },
+  "layering_events": [],
+  "layering_verified": 0,
+  "liquid_layering_verified": 0,
+  "liquid_fast_layering_verified": 0,
+  "fast_u": [],
+  "fast_u_verified": 0,
+  "fast_layering_verified": 0,
+  "tail_routes": [
+    {
+      "event": "one_cell_gap",
+      "head": [
+        24,
+        13
+      ],
+      "open": [
+        24,
+        12
+      ],
+      "tail": [
+        24,
+        11
+      ],
+      "chain": 1,
+      "at": 117176.57944999999,
+      "time_s": 9.396
+    }
+  ],
+  "tail_routes_used": 0,
+  "opponent_tail_routes_used": 0,
+  "longest_one_gap_chain": 1,
+  "bend_samples": 98,
+  "bend_median_error_px": 1.02,
+  "bend_p90_error_px": 31.61,
+  "survival": [],
+  "occluded_escape_reports": 0,
+  "missed_bend_replans": 0,
+  "straight_speed_evidence": {
+    "windows": 1153,
+    "above_8_75_cells_s": 1150,
+    "median_cells_s": 11.95
+  },
+  "result_image": "结算.png",
+  "vision": "context",
+  "alignment": "timed",
+  "whiteout_events": [],
+  "lnn": {
+    "direct": 2819,
+    "lnn": 2256,
+    "frames": 2819,
+    "a_off": 0,
+    "turns": 114,
+    "pending": 563,
+    "cancelled": 3
+  },
+  "pickups_untrimmed": {
+    "dia": 18,
+    "grn": 2,
+    "bean": 30
+  },
+  "pickups": {
+    "dia": 18,
+    "grn": 2,
+    "bean": 29
+  },
+  "growth_estimate": 119,
+  "rate_per_active_minute": 49.18,
+  "corner": {
+    "issued": 110,
+    "observed": 85,
+    "on_lane": 72
+  },
+  "active_s": 59.783
+}

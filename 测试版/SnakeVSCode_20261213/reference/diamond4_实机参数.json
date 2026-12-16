@@ -1,0 +1,127 @@
+{
+  "round": "全局CfC_v3_20261213_174951_815804",
+  "duration_s": 60.38,
+  "decisions": 2534,
+  "observed_frames": 2534,
+  "diamond_crossing_estimate": 30,
+  "green_crossing_estimate": 2,
+  "green_estimate_seconds": [
+    6.709,
+    30.779
+  ],
+  "before_whiteout": [
+    {
+      "whiteout_s": 37.397,
+      "head": {
+        "x": 3,
+        "y": 1,
+        "state_id": 4,
+        "observed": true
+      },
+      "decision": {
+        "direction": 1,
+        "boost": true,
+        "confidence": 0.4856976270675659,
+        "plan": [
+          1
+        ],
+        "safety_override": true
+      },
+      "route": [
+        [
+          3,
+          1
+        ],
+        [
+          3,
+          0
+        ]
+      ]
+    }
+  ],
+  "a_command_time_fraction": 0.9983769196247926,
+  "a_ratio_coverage_s": 55.63,
+  "crop_age_ms": 23.63,
+  "crop_age_p95_ms": 31.28,
+  "a_readback_held": 0,
+  "a_readback_samples": 0,
+  "direction_report_turns": 157,
+  "direction_report_peak_per_s": 10,
+  "movement_verified_turns": 142,
+  "movement_verified_turns_per_s": 2.35,
+  "movement_peak_turns_per_s": 7,
+  "native_eye_frames": 1606,
+  "first_direction_frame_s": 0.0,
+  "first_direction_report_ms": 38.0,
+  "first_direction_under_start": true,
+  "route_reasons": {
+    "global_lnn": 1756,
+    "global_pending": 719,
+    "global_mask": 53,
+    "global_trapped": 6
+  },
+  "layering_events": [],
+  "layering_verified": 0,
+  "liquid_layering_verified": 0,
+  "liquid_fast_layering_verified": 0,
+  "fast_u": [],
+  "fast_u_verified": 0,
+  "fast_layering_verified": 0,
+  "tail_routes": [],
+  "tail_routes_used": 0,
+  "opponent_tail_routes_used": 0,
+  "longest_one_gap_chain": 0,
+  "bend_samples": 126,
+  "bend_median_error_px": 1.06,
+  "bend_p90_error_px": 32.61,
+  "survival": [],
+  "occluded_escape_reports": 0,
+  "missed_bend_replans": 0,
+  "straight_speed_evidence": {
+    "windows": 761,
+    "above_8_75_cells_s": 681,
+    "median_cells_s": 11.81
+  },
+  "result_image": "结算.png",
+  "vision": "context",
+  "alignment": "timed",
+  "resource": "diamond4",
+  "whiteout_events": [
+    37.397,
+    41.723
+  ],
+  "lnn": {
+    "direct": 2534,
+    "lnn": 1756,
+    "frames": 2534,
+    "a_off": 4,
+    "diamond_preferred": 1270,
+    "diamond_followed": 1254,
+    "turns": 169,
+    "pending": 719,
+    "mask": 53,
+    "diamond_redirect": 52,
+    "cancelled": 19,
+    "closed_front": 3,
+    "trapped": 6,
+    "speed_rearm": 1
+  },
+  "pickups_untrimmed": {
+    "dia": 30,
+    "grn": 2,
+    "bean": 20
+  },
+  "pickups": {
+    "dia": 30,
+    "grn": 2,
+    "bean": 20
+  },
+  "growth_estimate": 170,
+  "rate_per_active_minute": 56.47,
+  "corner": {
+    "issued": 152,
+    "observed": 88,
+    "on_lane": 59
+  },
+  "active_s": 55.249
+}

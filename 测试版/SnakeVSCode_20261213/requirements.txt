@@ -1,0 +1,7 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.8.0+cu128
+numpy==2.0.2
+opencv-python==4.13.0.92
+av==15.1.0
+mss==10.2.0
+vgamepad==0.1.0
