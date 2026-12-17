@@ -22,7 +22,9 @@ jobs:
       matrix:
         # 同时验证 Windows 与 Linux 检出：受保护文件在两种平台下都必须
         # 与签名清单逐字节一致（.gitattributes 已关闭这些路径的换行转换）
-        os: [windows-latest, ubuntu-latest]
+        # ubuntu-latest 已升到 26.04，actions/python-versions 没有 Python 3.9
+        # 的 26.04 构建；固定 ubuntu-24.04 才能继续安装 Python 3.9。
+        os: [windows-latest, ubuntu-24.04]
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
